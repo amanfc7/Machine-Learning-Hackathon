@@ -902,10 +902,10 @@ def save_reports(reports):
 
 
 # ============================================================
-# 14. MAIN PROGRAM
+# 14. RUN DATASET EXPLORER
 # ============================================================
 
-def main():
+def run_data_explorer():
 
     print("=" * 75)
 
@@ -916,11 +916,8 @@ def main():
     print("=" * 75)
 
     BASE_DIR.mkdir(
-
         parents=True,
-
         exist_ok=True
-
     )
 
     reports = []
@@ -930,11 +927,8 @@ def main():
         try:
 
             report = inspect_dataset(
-
                 dataset_name,
-
                 record_id
-
             )
 
             reports.append(report)
@@ -960,8 +954,3 @@ def main():
     print("\nInspection results stored in:")
 
     print(BASE_DIR.resolve())
-
-
-if __name__ == "__main__":
-
-    main()
