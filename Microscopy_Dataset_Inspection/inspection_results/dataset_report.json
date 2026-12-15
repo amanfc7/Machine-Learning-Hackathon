@@ -97,26 +97,6 @@
         ],
         "csv_reports": [
             {
-                "filename": "data.csv",
-                "rows": 169,
-                "columns": [
-                    "image_id",
-                    "image",
-                    "label_A",
-                    "label_B",
-                    "label_C",
-                    "label_D"
-                ],
-                "missing_values": {
-                    "image_id": 0,
-                    "image": 0,
-                    "label_A": 0,
-                    "label_B": 0,
-                    "label_C": 0,
-                    "label_D": 0
-                }
-            },
-            {
                 "filename": "key.csv",
                 "rows": 169,
                 "columns": [

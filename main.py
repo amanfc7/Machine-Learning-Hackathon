@@ -1,18 +1,11 @@
 
 """
-Main Entry Point
-----------------
-
 Runs the microscopy dataset exploration pipeline.
-
-The implementation is located in src/data_loader.py.
-
-Run:
-    python main.py
 """
 
 from src.data_loader import run_data_explorer
 from src.fibsem_loader import inspect_fibsem_sample
+from src.split_data import create_dataset_split
 
 
 def main():
@@ -26,6 +19,9 @@ def main():
 
     # Load one FIB-SEM image and its segmentation masks.
     inspect_fibsem_sample("img_0001")
+
+    # Create the training and validation dataset split.
+    create_dataset_split()
 
     print("\nDataset exploration completed.")
 
