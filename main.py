@@ -12,6 +12,7 @@ Run:
 """
 
 from src.data_loader import run_data_explorer
+from src.fibsem_loader import inspect_fibsem_sample
 
 
 def main():
@@ -22,6 +23,9 @@ def main():
 
     # Run the original dataset explorer.
     run_data_explorer()
+
+    # Load one FIB-SEM image and its segmentation masks.
+    inspect_fibsem_sample("img_0001")
 
     print("\nDataset exploration completed.")
 
