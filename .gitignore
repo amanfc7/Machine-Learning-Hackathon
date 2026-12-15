@@ -1,0 +1,16 @@
+__pycache__/
+.ipynb_checkpoints/
+*.pyc
+*.zip
+*.tif
+*.tiff
+*.npy
+*.h5
+*.pt
+*.pth
+.venv/
+venv/
+data/*
+!data/README.md
+results/*
+!results/.gitkeep

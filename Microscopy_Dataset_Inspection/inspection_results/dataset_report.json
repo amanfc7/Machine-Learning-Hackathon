@@ -1,0 +1,162 @@
+[
+    {
+        "dataset_name": "Synaptic_Vesicles_CryoET",
+        "record_id": "24830753",
+        "number_of_files": 1,
+        "number_of_images": 0,
+        "total_size_MB": 3231.87,
+        "file_inventory": [
+            {
+                "filename": "CryoET_Synaptic_Vesicle.zip",
+                "size_bytes": 3388865017,
+                "size_MB": 3231.87,
+                "url": "https://zenodo.org/api/records/24830753/files/CryoET_Synaptic_Vesicle.zip/content"
+            }
+        ],
+        "file_format_counts": {
+            ".zip": 1
+        },
+        "image_statistics": [],
+        "csv_reports": [],
+        "classification": []
+    },
+    {
+        "dataset_name": "Human_Placenta_Synchrotron_CT",
+        "record_id": "24831145",
+        "number_of_files": 1,
+        "number_of_images": 0,
+        "total_size_MB": 8930.32,
+        "file_inventory": [
+            {
+                "filename": "dataset.zip",
+                "size_bytes": 9364123775,
+                "size_MB": 8930.32,
+                "url": "https://zenodo.org/api/records/24831145/files/dataset.zip/content"
+            }
+        ],
+        "file_format_counts": {
+            ".zip": 1
+        },
+        "image_statistics": [],
+        "csv_reports": [],
+        "classification": []
+    },
+    {
+        "dataset_name": "FIBSEM_Lamella_Milling",
+        "record_id": "24786597",
+        "number_of_files": 5,
+        "number_of_images": 1,
+        "total_size_MB": 1024.9,
+        "file_inventory": [
+            {
+                "filename": "data.csv",
+                "size_bytes": 56155,
+                "size_MB": 0.05,
+                "url": "https://zenodo.org/api/records/24786597/files/data.csv/content"
+            },
+            {
+                "filename": "key.csv",
+                "size_bytes": 7284,
+                "size_MB": 0.01,
+                "url": "https://zenodo.org/api/records/24786597/files/key.csv/content"
+            },
+            {
+                "filename": "data.zip",
+                "size_bytes": 1072167412,
+                "size_MB": 1022.5,
+                "url": "https://zenodo.org/api/records/24786597/files/data.zip/content"
+            },
+            {
+                "filename": "labels.csv",
+                "size_bytes": 91962,
+                "size_MB": 0.09,
+                "url": "https://zenodo.org/api/records/24786597/files/labels.csv/content"
+            },
+            {
+                "filename": "data_preview.png",
+                "size_bytes": 2360893,
+                "size_MB": 2.25,
+                "url": "https://zenodo.org/api/records/24786597/files/data_preview.png/content"
+            }
+        ],
+        "file_format_counts": {
+            ".csv": 3,
+            ".zip": 1,
+            ".png": 1
+        },
+        "image_statistics": [
+            {
+                "filename": "data_preview.png",
+                "shape": "(2160, 3838, 4)",
+                "dtype": "uint8",
+                "minimum": 0.0,
+                "maximum": 255.0,
+                "mean": 162.5845465001544,
+                "std": 99.62570537932305
+            }
+        ],
+        "csv_reports": [
+            {
+                "filename": "data.csv",
+                "rows": 169,
+                "columns": [
+                    "image_id",
+                    "image",
+                    "label_A",
+                    "label_B",
+                    "label_C",
+                    "label_D"
+                ],
+                "missing_values": {
+                    "image_id": 0,
+                    "image": 0,
+                    "label_A": 0,
+                    "label_B": 0,
+                    "label_C": 0,
+                    "label_D": 0
+                }
+            },
+            {
+                "filename": "key.csv",
+                "rows": 169,
+                "columns": [
+                    "image_id",
+                    "A",
+                    "B",
+                    "C",
+                    "D"
+                ],
+                "missing_values": {
+                    "image_id": 0,
+                    "A": 0,
+                    "B": 0,
+                    "C": 0,
+                    "D": 0
+                }
+            },
+            {
+                "filename": "labels.csv",
+                "rows": 676,
+                "columns": [
+                    "image_id",
+                    "slot",
+                    "image",
+                    "label"
+                ],
+                "missing_values": {
+                    "image_id": 0,
+                    "slot": 0,
+                    "image": 0,
+                    "label": 0
+                }
+            }
+        ],
+        "classification": [
+            {
+                "filename": "data_preview.png",
+                "category": "Possible microscopy image",
+                "url": "https://zenodo.org/api/records/24786597/files/data_preview.png/content"
+            }
+        ]
+    }
+]
