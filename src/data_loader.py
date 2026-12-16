@@ -1,9 +1,9 @@
 
 """
-MICROSCOPY DATASET EXPLORER AND LOCAL ARCHIVE LOADER
-====================================================
+Microscopy dataset explorer and local archive loader.
 
 Downloads complete Zenodo ZIP archives to JupyterHub storage.
+Reuses existing valid archives instead of downloading them again.
 Reads permitted TIFF files from local ZIP archives.
 
 Development restrictions:
@@ -12,10 +12,7 @@ Development restrictions:
 - FIB-SEM: original images only.
 - Never open ground-truth TIFF files.
 - Never read FIB-SEM key.csv.
-- Never load FIB-SEM label masks during development.
-
-Requirements:
-    pip install requests pandas numpy matplotlib pillow tifffile remotezip
+- Never load FIB-SEM label masks.
 
 Run:
     python -m src.data_loader
@@ -42,17 +39,15 @@ import tifffile
 warnings.filterwarnings("ignore")
 
 
-# ============================================================
-# 1. CONFIGURATION
-# ============================================================
+# 1. Configuration
 
 BASE_DIR = Path("Microscopy_Dataset_Inspection")
 OUTPUT_DIR = BASE_DIR / "inspection_results"
 
-# Complete ZIP archives are stored here.
+# Store complete ZIP archives locally.
 ARCHIVE_DIR = Path("data/archives/complete")
 
-# Cache of permitted TIFF arrays stored as TIFF files.
+# Store permitted TIFF files extracted from ZIP archives.
 TIFF_CACHE_DIR = Path("data/archives/member_cache")
 
 DATASETS = {
@@ -90,9 +85,7 @@ ARCHIVE_INDEX = {}
 FIBSEM_TABLES = {}
 
 
-# ============================================================
-# 2. ZENODO CONNECTION
-# ============================================================
+# 2. Zenodo connection
 
 def get_zenodo_record(record_id):
     """Retrieve Zenodo record metadata."""
@@ -163,9 +156,7 @@ def inspect_dataset_metadata(dataset_name, record_id):
     return record
 
 
-# ============================================================
-# 3. ZENODO FILE INVENTORY
-# ============================================================
+# 3. Zenodo file inventory
 
 def get_dataset_files(record):
     """Return file names, sizes and direct download URLs."""
@@ -203,6 +194,7 @@ def get_dataset_files(record):
 
 
 def inspect_file_inventory(file_information):
+    """Summarize the files available in the Zenodo record."""
 
     print("\nONLINE FILE INVENTORY")
     print("-" * 70)
@@ -258,17 +250,16 @@ def get_file_url(record, filename):
     )
 
 
-# ============================================================
-# 4. DOWNLOAD COMPLETE ZIP ARCHIVES
-# ============================================================
+# 4. Download complete ZIP archives
 
 def download_archive(archive_information, dataset_key):
     """
     Download a complete ZIP archive to local JupyterHub storage.
 
-    A temporary file is used until the download finishes.
-    The ZIP is tested before it is accepted as complete.
     Existing valid archives are reused.
+    Incomplete or invalid archives are downloaded again.
+    A temporary file is used until the download finishes.
+    ZIP structure is checked without decompressing archive members.
     """
 
     ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
@@ -285,7 +276,7 @@ def download_archive(archive_information, dataset_key):
 
     expected_size = archive_information["size_bytes"]
 
-    # Reuse an existing complete and valid archive.
+    # Reuse an existing complete and readable ZIP archive.
     if archive_path.is_file():
 
         valid_size = (
@@ -318,11 +309,13 @@ def download_archive(archive_information, dataset_key):
             print("DOWNLOADING COMPLETE DATASET")
             print("Dataset:", dataset_key)
             print("Archive:", filename)
+
             print(
                 "Expected size:",
                 round(expected_size / (1024 ** 3), 3),
                 "GB"
             )
+
             print("Destination:", archive_path)
             print("Attempt:", attempt)
             print("=" * 70)
@@ -380,7 +373,7 @@ def download_archive(archive_information, dataset_key):
                     "Downloaded file is not a valid ZIP archive."
                 )
 
-            print("Verifying ZIP archive structure without reading members...")
+            print("Checking ZIP archive structure...")
 
             try:
                 with zipfile.ZipFile(temporary_path) as archive:
@@ -395,6 +388,7 @@ def download_archive(archive_information, dataset_key):
 
             print("\nDOWNLOAD AND VERIFICATION COMPLETE")
             print("Saved:", archive_path)
+
             print(
                 "Size:",
                 round(archive_path.stat().st_size / (1024 ** 3), 3),
@@ -451,9 +445,7 @@ def get_archive_file(record):
     return archives[0]
 
 
-# ============================================================
-# 5. LOCAL ZIP ACCESS
-# ============================================================
+# 5. Local ZIP access and TIFF caching
 
 def get_archive_members(archive_path):
     """Read the directory listing from a local ZIP."""
@@ -487,7 +479,7 @@ def download_csv(filename, record_id="24786597"):
     """
     Read an individual CSV from Zenodo.
 
-    During FIB-SEM development, only data.csv is permitted.
+    Only permitted metadata files should be requested during development.
     """
 
     if Path(filename).name.lower() == "key.csv":
@@ -596,11 +588,10 @@ def load_cached_tiff_from_zip(
     return image
 
 
-# ============================================================
-# 6. INSPECT ZIP ARCHIVE CONTENTS
-# ============================================================
+# 6. Inspect ZIP archive contents
 
 def inspect_archive_contents(dataset_key, archive_path):
+    """Inspect archive paths and file extensions without reading TIFF data."""
 
     print("\nLOCAL ZIP ARCHIVE INSPECTION")
     print("-" * 70)
@@ -658,11 +649,10 @@ def inspect_archive_contents(dataset_key, archive_path):
     }
 
 
-# ============================================================
-# 7. BUILD CRYO-ET SAMPLE INDEX
-# ============================================================
+# 7. Build CryoET sample index
 
 def build_cryoet_index(files):
+    """Index original CryoET images, predictions and reference paths."""
 
     index = defaultdict(
         lambda: {
@@ -700,8 +690,8 @@ def build_cryoet_index(files):
             index[sample_id]["predictions"].append(filename)
             continue
 
-        # Store only the reference path as metadata.
-        # Never open or extract this file during development.
+        # Store reference paths as metadata only.
+        # Never open or extract these files during development.
         ground_truth_match = re.search(
             r"(CryoET\d+)_gt\.tiff?$",
             filename,
@@ -716,11 +706,10 @@ def build_cryoet_index(files):
     return dict(index)
 
 
-# ============================================================
-# 8. BUILD PLACENTA SAMPLE INDEX
-# ============================================================
+# 8. Build placenta sample index
 
 def build_placenta_index(files):
+    """Index original placenta images, predictions and reference paths."""
 
     index = defaultdict(
         lambda: {
@@ -772,31 +761,28 @@ def build_placenta_index(files):
     return dict(index)
 
 
-# ============================================================
-# 9. BUILD SAFE FIB-SEM SAMPLE INDEX
-# ============================================================
-
+# 9. Build safe FIB-SEM sample index
 
 def build_fibsem_index(archive_path, record=None):
     """
     Build a FIB-SEM development index using only image metadata.
 
-    Reads only image_id and image from the separate data.csv.
-    Never reads key.csv, labels.csv, or label-slot columns.
+    Reads only image_id and image from data.csv.
+    Never reads key.csv, labels.csv or label-slot columns.
     Never loads FIB-SEM segmentation masks.
     """
 
     print("\nBUILDING SAFE FIB-SEM IMAGE INDEX")
 
-    # Reuse the record already retrieved by run_data_explorer.
+    # Reuse the record already retrieved by the dataset explorer.
     if record is None:
         record = get_zenodo_record("24786597")
 
-    # data.csv is a separate Zenodo file, not inside data.zip.
+    # Read data.csv as a separate Zenodo file.
     csv_url = get_file_url(record, "data.csv")
     csv_bytes = read_remote_file(csv_url)
 
-    # Read ONLY the two permitted columns.
+    # Read only the two permitted columns.
     data = pd.read_csv(
         io.BytesIO(csv_bytes),
         usecols=["image_id", "image"],
@@ -807,7 +793,6 @@ def build_fibsem_index(archive_path, record=None):
     for _, row in data.iterrows():
 
         sample_id = str(row["image_id"])
-
         image_path = str(row["image"])
 
         if not image_path.lower().endswith((".tif", ".tiff")):
@@ -831,15 +816,14 @@ def build_fibsem_index(archive_path, record=None):
     return index
 
 
-# ============================================================
-# 10. BUILD DATASET INDEX
-# ============================================================
+# 10. Build dataset index
 
 def build_dataset_index(
     dataset_key,
     record,
     archive_path,
 ):
+    """Inspect a local archive and build its permitted sample index."""
 
     archive_information = inspect_archive_contents(
         dataset_key,
@@ -872,11 +856,10 @@ def build_dataset_index(
     return index
 
 
-# ============================================================
-# 11. PRINT SAMPLE INDEX SUMMARY
-# ============================================================
+# 11. Print sample index summary
 
 def print_sample_summary(dataset_key, index):
+    """Print sample and prediction counts."""
 
     print("\nSAMPLE INDEX SUMMARY")
     print("-" * 70)
@@ -920,9 +903,7 @@ def print_sample_summary(dataset_key, index):
         print(sample_id)
 
 
-# ============================================================
-# 12. LOAD A COMPLETE SAMPLE
-# ============================================================
+# 12. Load a complete sample
 
 def load_sample(dataset, sample_id, include_ground_truth=False):
     """
@@ -949,11 +930,11 @@ def load_sample(dataset, sample_id, include_ground_truth=False):
 
     if sample_id not in index:
 
-        normalized_id = sample_id.upper()
+        normalized_id = str(sample_id).upper()
 
         matching_ids = [
             item for item in index
-            if item.upper() == normalized_id
+            if str(item).upper() == normalized_id
         ]
 
         if not matching_ids:
@@ -993,7 +974,7 @@ def load_sample(dataset, sample_id, include_ground_truth=False):
 
     elif dataset == "fibsem":
 
-        # Original image only. No FIB-SEM masks are loaded.
+        # Load the original image only.
         predictions = {}
 
     else:
@@ -1037,11 +1018,10 @@ def load_sample(dataset, sample_id, include_ground_truth=False):
     }
 
 
-# ============================================================
-# 13. ITERATE OVER ALL SAMPLES
-# ============================================================
+# 13. Iterate over all samples
 
 def iter_samples(dataset):
+    """Yield each indexed sample from a dataset."""
 
     dataset = dataset.lower()
 
@@ -1058,11 +1038,10 @@ def iter_samples(dataset):
         yield load_sample(dataset, sample_id)
 
 
-# ============================================================
-# 14. VALIDATE SAMPLE INDEX
-# ============================================================
+# 14. Validate sample index
 
 def validate_sample_index(dataset_key, index):
+    """Check that expected original images and predictions are indexed."""
 
     print("\nDATASET INDEX VALIDATION")
     print("-" * 70)
@@ -1108,11 +1087,10 @@ def validate_sample_index(dataset_key, index):
     }
 
 
-# ============================================================
-# 15. SAVE DATASET MANIFEST
-# ============================================================
+# 15. Save dataset manifest
 
 def save_dataset_manifest(dataset_key, index):
+    """Save sample paths and permitted indexing metadata."""
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -1124,11 +1102,10 @@ def save_dataset_manifest(dataset_key, index):
     print("\nDataset manifest saved:", output_path)
 
 
-# ============================================================
-# 16. INSPECT ARRAY
-# ============================================================
+# 16. Inspect array
 
 def inspect_array(array, name):
+    """Print basic information about an image or prediction array."""
 
     if array is None:
         print(name, ": unavailable")
@@ -1158,11 +1135,10 @@ def inspect_array(array, name):
         print("Number of unique values:", len(unique_values))
 
 
-# ============================================================
-# 17. INSPECT LOADED SAMPLE
-# ============================================================
+# 17. Inspect loaded sample
 
 def inspect_loaded_sample(sample):
+    """Inspect the original image and its loaded predictions."""
 
     print("\n" + "=" * 70)
     print("DETAILED SAMPLE INSPECTION")
@@ -1191,11 +1167,10 @@ def inspect_loaded_sample(sample):
         )
 
 
-# ============================================================
-# 18. OPTIONAL VISUALIZATION
-# ============================================================
+# 18. Optional visualization
 
 def visualize_sample(sample):
+    """Display an original image and its predictions."""
 
     import matplotlib.pyplot as plt
 
@@ -1253,11 +1228,14 @@ def visualize_sample(sample):
     plt.close()
 
 
-# ============================================================
-# 19. RUN COMPLETE DATASET EXPLORATION
-# ============================================================
+# 19. Run complete dataset exploration
 
 def run_data_explorer():
+    """Download or reuse archives, index datasets and save reports."""
+
+    # Clear previous indexes and metadata before starting.
+    ARCHIVE_INDEX.clear()
+    FIBSEM_TABLES.clear()
 
     print("\n" + "=" * 80)
     print("MICROSCOPY DATASET EXPLORER AND LOCAL ARCHIVE LOADER")
@@ -1280,39 +1258,39 @@ def run_data_explorer():
 
         try:
 
-            # 1. Retrieve Zenodo metadata.
+            # Retrieve Zenodo metadata.
             record = inspect_dataset_metadata(
                 dataset_name,
                 record_id,
             )
 
-            # 2. Inspect Zenodo file inventory.
+            # Inspect the Zenodo file inventory.
             file_information = get_dataset_files(record)
 
             extension_counts = inspect_file_inventory(
                 file_information
             )
 
-            # 3. Identify the ZIP archive.
+            # Identify the ZIP archive.
             archive = get_archive_file(record)
 
             print("\nSELECTED ZIP ARCHIVE:")
             print(archive["filename"])
 
-            # 4. Download the complete archive to JupyterHub.
+            # Reuse an existing valid archive or download it.
             archive_path = download_archive(
                 archive,
                 dataset_key,
             )
 
-            # 5. Inspect local ZIP and build the permitted index.
+            # Inspect the local ZIP and build the permitted index.
             index = build_dataset_index(
                 dataset_key,
                 record,
                 archive_path,
             )
 
-            # 6. Print summary and validate.
+            # Print the summary and validate the index.
             print_sample_summary(dataset_key, index)
 
             validation = validate_sample_index(
@@ -1320,7 +1298,7 @@ def run_data_explorer():
                 index,
             )
 
-            # 7. Save manifest.
+            # Save the dataset manifest.
             save_dataset_manifest(
                 dataset_key,
                 index,
@@ -1347,6 +1325,9 @@ def run_data_explorer():
 
         except Exception as error:
 
+            # Remove incomplete indexes after a dataset failure.
+            ARCHIVE_INDEX.pop(dataset_key, None)
+
             print("\nERROR PROCESSING:", dataset_name)
             print(type(error).__name__, ":", error)
 
@@ -1356,7 +1337,7 @@ def run_data_explorer():
                 "error": str(error),
             })
 
-    # Save overall report.
+    # Save the overall report.
     report_path = OUTPUT_DIR / "dataset_report.json"
 
     with open(report_path, "w", encoding="utf-8") as file:
@@ -1386,6 +1367,8 @@ def run_data_explorer():
     print("\nOverall report saved:", report_path)
 
     print("\nComplete ZIP archives are stored locally.")
+    print("Existing valid archives are reused.")
+    print("Only missing or invalid archives are downloaded.")
     print("TIFF files are read from local ZIP archives.")
     print("Ground-truth TIFF files were not opened.")
     print("FIB-SEM key.csv was not accessed.")
@@ -1404,9 +1387,7 @@ def run_data_explorer():
     return reports
 
 
-# ============================================================
-# 20. MAIN ENTRY POINT
-# ============================================================
+# 20. Main entry point
 
 if __name__ == "__main__":
     run_data_explorer()

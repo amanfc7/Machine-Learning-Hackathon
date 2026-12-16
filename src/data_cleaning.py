@@ -1,29 +1,22 @@
-"""
-Data cleaning and validation for microscopy segmentation datasets.
 
-Original images and predictions are never modified.
-Ground-truth masks are excluded.
+"""
+Structural validation for ground-truth-independent microscopy preprocessing.
+
+This module inspects original images and predicted masks only.
+It never modifies arrays and never accepts ground-truth masks.
 """
 
 import numpy as np
 
 
-def check_finite(array, chunk_size=5_000_000):
-    """Check for NaN and infinite values in manageable chunks."""
+def inspect_array(array, name, expected_shape=None):
+    """
+    Check basic array structure without performing expensive
+    full-volume statistical calculations.
 
-    flat = np.asarray(array).reshape(-1)
-
-    for start in range(0, flat.size, chunk_size):
-        chunk = flat[start:start + chunk_size]
-
-        if not np.isfinite(chunk).all():
-            return False
-
-    return True
-
-
-def inspect_array(array, name, is_mask=False):
-    """Inspect one image or predicted segmentation."""
+    Finite-value checks and dataset-specific label checks are
+    performed by full_preprocessing.py in chunks.
+    """
 
     issues = []
 
@@ -31,6 +24,8 @@ def inspect_array(array, name, is_mask=False):
         return {
             "name": name,
             "status": "FAILED",
+            "shape": None,
+            "dtype": None,
             "issues": ["Array is missing"],
         }
 
@@ -43,62 +38,60 @@ def inspect_array(array, name, is_mask=False):
         issues.append(f"Unexpected dimensions: {array.ndim}")
 
     if not np.issubdtype(array.dtype, np.number):
-        issues.append(f"Unexpected data type: {array.dtype}")
+        issues.append(f"Data type is not numeric: {array.dtype}")
 
-    minimum = None
-    maximum = None
+    if expected_shape is not None:
+        if tuple(array.shape) != tuple(expected_shape):
+            issues.append(
+                f"Shape mismatch: expected={tuple(expected_shape)}, "
+                f"actual={tuple(array.shape)}"
+            )
 
-    if array.size > 0 and np.issubdtype(array.dtype, np.number):
-
-        if not check_finite(array):
-            issues.append("Contains NaN or infinite values")
-        else:
-            minimum = float(array.min())
-            maximum = float(array.max())
-
-            if minimum == maximum:
-                issues.append("Constant array")
-
-    details = {
+    return {
         "name": name,
-        "status": "WARNING" if issues else "OK",
+        "status": "FAILED" if issues else "PASSED",
         "shape": tuple(array.shape),
         "dtype": str(array.dtype),
-        "minimum": minimum,
-        "maximum": maximum,
         "issues": issues,
     }
 
-    if is_mask and array.size > 0:
-        details["foreground_fraction"] = float(
-            np.count_nonzero(array) / array.size
-        )
 
-        if array.size <= 2_000_000:
-            details["unique_values"] = np.unique(array).tolist()
-        else:
-            details["unique_values"] = "Not calculated: large array"
+def check_finite(array, chunk_size=5_000_000):
+    """Check for NaN and infinity without creating a large temporary array."""
 
-    return details
+    array = np.asarray(array)
+    flat = array.reshape(-1)
+
+    for start in range(0, flat.size, chunk_size):
+        chunk = flat[start:start + chunk_size]
+
+        if not np.isfinite(chunk).all():
+            return False
+
+    return True
 
 
 def validate_sample(image, predictions):
     """
-    Validate original image and predicted masks.
+    Lightweight structural validation for a sample.
 
-    Ground truth is deliberately not accepted.
+    Use this only when predictions are already available in memory.
+    For large datasets, validate predictions individually instead.
     """
 
+    image_report = inspect_array(image, "original_image")
+
     report = {
-        "image": inspect_array(image, "original_image"),
+        "image": image_report,
         "predictions": {},
-        "issues": [],
+        "issues": list(image_report["issues"]),
     }
 
-    image_shape = np.asarray(image).shape if image is not None else None
-
-    if report["image"]["status"] != "OK":
-        report["issues"].extend(report["image"]["issues"])
+    image_shape = (
+        tuple(np.asarray(image).shape)
+        if image is not None
+        else None
+    )
 
     if isinstance(predictions, dict):
         prediction_items = predictions.items()
@@ -109,46 +102,28 @@ def validate_sample(image, predictions):
         ]
 
     for name, prediction in prediction_items:
-
         result = inspect_array(
             prediction,
             str(name),
-            is_mask=True,
+            expected_shape=image_shape,
         )
-
-        if result["status"] != "OK":
-            report["issues"].extend(
-                [f"{name}: {issue}" for issue in result["issues"]]
-            )
-
-        if (
-            image_shape is not None
-            and result.get("shape") is not None
-            and result["shape"] != image_shape
-        ):
-            result["status"] = "FAILED"
-            result["issues"].append(
-                f"Shape mismatch: image={image_shape}, "
-                f"prediction={result['shape']}"
-            )
-
-            report["issues"].append(
-                f"{name}: image/prediction shape mismatch"
-            )
 
         report["predictions"][str(name)] = result
 
+        for issue in result["issues"]:
+            report["issues"].append(f"{name}: {issue}")
+
     report["status"] = (
-        "WARNING" if report["issues"] else "OK"
+        "FAILED" if report["issues"] else "PASSED"
     )
 
     return report
 
 
 def print_report(report):
-    """Print a readable validation report."""
+    """Print a readable structural validation report."""
 
-    print("\nDATA CLEANING REPORT")
+    print("\nDATA VALIDATION REPORT")
     print("=" * 55)
 
     image = report["image"]
@@ -159,7 +134,7 @@ def print_report(report):
     print("Status:", image["status"])
 
     for issue in image["issues"]:
-        print("WARNING:", issue)
+        print("ISSUE:", issue)
 
     print("\nPredictions:")
 
@@ -169,14 +144,8 @@ def print_report(report):
         print("Data type:", result.get("dtype"))
         print("Status:", result["status"])
 
-        if "foreground_fraction" in result:
-            print(
-                "Foreground fraction:",
-                round(result["foreground_fraction"], 5)
-            )
-
         for issue in result["issues"]:
-            print("WARNING:", issue)
+            print("ISSUE:", issue)
 
     print("\nOverall status:", report["status"])
     print("=" * 55)
