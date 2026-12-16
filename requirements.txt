@@ -1,0 +1,44 @@
+# Numerical computing
+numpy>=1.26,<3.0
+scipy>=1.11,<2.0
+
+# Data processing
+pandas>=2.1,<3.0
+
+# Microscopy and image processing
+Pillow>=10.0
+tifffile>=2024.2.12
+imagecodecs>=2024.1.1
+scikit-image>=0.22
+opencv-python-headless>=4.9
+
+# Machine learning
+scikit-learn>=1.4
+scikit-learn-extra>=0.3
+
+# Deep learning
+torch>=2.2
+torchvision>=0.17
+
+# Visualization
+matplotlib>=3.8
+seaborn>=0.13
+
+# Remote data loading
+requests>=2.31
+urllib3>=2.0
+remotezip>=0.12
+beautifulsoup4>=4.12
+
+# Progress and utilities
+tqdm>=4.66
+PyYAML>=6.0
+joblib>=1.3
+statsmodels>=0.14
+
+# Jupyter
+jupyterlab>=4.0
+ipykernel>=6.29
+
+# Testing
+pytest>=8.0
