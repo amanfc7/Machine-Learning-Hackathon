@@ -85,6 +85,74 @@ def normalize_volume(
     return normalized
 
 
+def volume_depth(path: str | Path) -> int:
+    """Number of z slices (1 for a 2D image) without reading the pixel data."""
+    path = Path(path)
+    if path.suffix.lower() in {".mrc", ".rec", ".map"}:
+        with mrcfile.mmap(path, permissive=True) as handle:
+            return 1 if handle.data.ndim == 2 else int(handle.data.shape[0])
+    with tifffile.TiffFile(path) as handle:
+        shape = handle.series[0].shape
+    return int(shape[0]) if len(shape) == 3 and shape[-1] not in (3, 4) else 1
+
+
+def read_slab(path: str | Path, z_range: tuple[int, int] | None = None) -> np.ndarray:
+    """Read slices [z0, z1) as a (Z, Y, X) array; 2D images become depth-1 volumes."""
+    path = Path(path)
+    if path.suffix.lower() in {".mrc", ".rec", ".map"} or z_range is None:
+        array = read_volume(path)
+        array = array[None] if array.ndim == 2 else array
+        return array if z_range is None else array[z_range[0]:z_range[1]]
+    with tifffile.TiffFile(path) as handle:
+        if len(handle.pages) > 1:
+            return handle.asarray(key=range(*z_range))
+    array = read_volume(path)
+    array = array[None] if array.ndim == 2 else array
+    return array[z_range[0]:z_range[1]]
+
+
+def normalization_stats(
+    path: str | Path, clip_percentiles: tuple[float, float] = (1.0, 99.0), max_slices: int = 64
+) -> tuple[float, float, float, float]:
+    """Global (p_low, p_high, mean, std) of the clipped image, from evenly sampled slices.
+
+    Computing these once per volume keeps slab-wise processing identical in
+    intensity scale to whole-volume processing.
+    """
+    depth = volume_depth(path)
+    if depth <= max_slices:
+        sample = read_slab(path).astype(np.float32)
+    else:
+        indices = np.linspace(0, depth - 1, max_slices).astype(int)
+        sample = np.stack([read_slab(path, (int(z), int(z) + 1))[0] for z in indices]).astype(np.float32)
+    if not np.isfinite(sample).all():
+        raise ValueError(f"Image {Path(path).name} contains non-finite values.")
+    low, high = np.percentile(sample, clip_percentiles)
+    clipped = np.clip(sample, low, high)
+    return float(low), float(high), float(clipped.mean(dtype=np.float64)), float(clipped.std(dtype=np.float64))
+
+
+def apply_normalization(image: np.ndarray, stats: tuple[float, float, float, float]) -> np.ndarray:
+    low, high, mean, std = stats
+    normalized = np.clip(np.asarray(image, dtype=np.float32), low, high)
+    normalized -= np.float32(mean)
+    if std > 1e-8:
+        normalized /= np.float32(std)
+    return normalized
+
+
+def load_labels(path: str | Path, expected_shape: tuple[int, ...],
+                z_range: tuple[int, int] | None = None) -> np.ndarray:
+    """Integer label map (Z, Y, X); 0 = background. RGB label images become colour codes."""
+    labels = read_slab(path, z_range)
+    if labels.ndim == 4 and labels.shape[-1] in (3, 4):
+        rgb = labels[..., :3].astype(np.uint32)
+        labels = (rgb[..., 0] << 16) | (rgb[..., 1] << 8) | rgb[..., 2]
+    if labels.shape != tuple(expected_shape):
+        raise ValueError(f"Shape mismatch for {Path(path).name}: {labels.shape} != {tuple(expected_shape)}.")
+    return labels
+
+
 def load_binary_mask(path: str | Path, expected_shape: tuple[int, ...]) -> np.ndarray:
     mask = read_volume(path)
     if mask.shape != expected_shape:

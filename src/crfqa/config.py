@@ -11,14 +11,22 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "cryoet_vesic
 
 @dataclass
 class DataConfig:
+    dataset: str = "cryoet"                  # cryoet | placenta | fibsem
     root: str = "data/CryoET_Synaptic_Vesicle"
     voxel_size_angstrom: float = 15.84
+    record_id: str = "24830753"              # Zenodo record
+    remote_zip: str = ""                     # zip to fetch members from ("" = data must be local)
+    remote_members: str = ""                 # regex of zip members to fetch
+    zip_subdir: str = ""                     # sub-folder of root receiving the members
+    remote_files: tuple[str, ...] = ()       # plain files of the record (e.g. CSVs)
+    classes: tuple[int, ...] = ()            # foreground label values; () = infer from candidates
 
 
 @dataclass
 class PreprocessConfig:
     clip_percentiles: tuple[float, float] = (1.0, 99.0)
     smoothing_sigma_zyx: tuple[float, float, float] = (0.5, 1.0, 1.0)
+    slab_depth: int = 0                      # >0: process volumes in z-slabs of this depth (memory)
 
 
 @dataclass
@@ -32,6 +40,10 @@ class EnergyConfig:
     merged_min_voxels: int = 16000
     sphericity_min_voxels: int = 200
     sphericity_floor: float = 0.55
+    physics: str = "vesicles"                # vesicles | tissue | lamella
+    small_component_voxels: int = 64         # tissue/lamella: islands and holes below this size
+    layout_above: tuple = ()                 # lamella: ((upper_class, lower_class), ...)
+    boundary_moves: str = "in_plane"         # phi_edge moves: in_plane (missing wedge) | 3d
 
 
 @dataclass
@@ -40,6 +52,8 @@ class SpatialConfig:
     mean_field_sigma_zyx: tuple[float, float, float] = (0.5, 1.5, 1.5)
     mean_field_strength: float = 2.0
     edge_weight: float = 0.5
+    export_downsample: int = 1               # block-mean factor for exported heatmaps / ROI search
+    validation_stride: int = 1               # voxel subsampling for localisation metrics (big volumes)
 
 
 @dataclass

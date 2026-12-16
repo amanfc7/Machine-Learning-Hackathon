@@ -12,7 +12,7 @@ from src.crfqa.crf_energy import ContrastModel, phi_edge, phi_physics, score_pre
 from src.crfqa.loaders import normalize_volume, read_volume
 from src.crfqa.metrics import histogram_counts, ranking_metrics, roc_from_counts, triage_curve
 from src.crfqa.pipeline import run_cryoet_qa
-from src.crfqa.ranker import fit_pairwise_weights
+from src.crfqa.ranker import CALIBRATED, evaluate_methods, fit_calibrated_weights, normalized_weights
 from src.crfqa.spatial import spatial_error_maps
 from src.crfqa.triage import propose_rois
 
@@ -130,18 +130,33 @@ class MetricTests(unittest.TestCase):
         self.assertAlmostEqual(float(capture[-1]), 1.0)
         self.assertAlmostEqual(float(np.interp(0.1, fractions, capture)), 1.0, places=2)
 
-    def test_pairwise_weights_find_informative_term(self):
+    def test_fixed_weights_and_evaluation(self):
+        weights = normalized_weights((1, 1, 1, 1), mask=(False, True, True, True))
+        self.assertAlmostEqual(float(weights.sum()), 1.0)
+        self.assertEqual(weights[0], 0.0)
+        dice = np.array([0.9, 0.8, 0.7])
+        features = np.c_[-dice, -dice, -dice, -dice]
+        results = evaluate_methods([{"volume_id": "v", "features": features, "dice": dice}], np.ones(4) / 4)
+        self.assertEqual(results["CRF-QA"]["top1_accuracy"], 1.0)
+        self.assertAlmostEqual(results["Image-only CRF"]["spearman"], 1.0)
+
+
+class CalibrationTests(unittest.TestCase):
+    def test_calibration_finds_the_informative_term(self):
         rng = np.random.default_rng(0)
         volumes = []
-        for _ in range(4):
-            dice = rng.uniform(0.7, 0.9, 8)
+        for v in range(6):
+            dice = rng.uniform(0.7, 0.95, 8)
             features = rng.normal(size=(8, 4))
-            features[:, 2] = -dice * 10 + rng.normal(0, 0.05, 8)  # informative edge term
-            volumes.append({"features": features, "dice": dice})
-        weights = fit_pairwise_weights(volumes)
-        self.assertAlmostEqual(float(weights.sum()), 1.0)
+            features[:, 2] = -dice * 10 + rng.normal(0, 0.05, 8)  # only the edge term tracks Dice
+            volumes.append({"volume_id": f"V{v}", "features": features, "dice": dice})
+        weights = fit_calibrated_weights(volumes)
+        self.assertAlmostEqual(weights.sum(), 1.0)
         self.assertTrue((weights >= 0).all())
         self.assertEqual(int(np.argmax(weights)), 2)
+        result = evaluate_methods(volumes, normalized_weights((0.25,) * 4))[CALIBRATED]
+        self.assertEqual(len(result["volumes"]), 6)  # one leave-one-out fold per GT volume
+        self.assertGreater(result["spearman"], 0.9)
 
 
 class PipelineTests(unittest.TestCase):
@@ -164,8 +179,10 @@ class PipelineTests(unittest.TestCase):
             out = Path(tmp) / "results"
             summary = run_cryoet_qa(root, out, config=config, workers=1, make_plots=True)
             self.assertEqual(summary["volumes_scored"], 4)
-            self.assertEqual(len(summary["annotated_volumes"]), 3)
-            self.assertIn("Calibrated CRF-QA", summary["ablation"])
+            self.assertEqual(len(summary["validation_volumes"]), 3)
+            self.assertIn("CRF-QA", summary["ablation"])
+            self.assertIn(CALIBRATED, summary["ablation"])
+            self.assertTrue((out / "submission_cryoet_rankings_calibrated.csv").is_file())
             for name in ("candidate_rankings.csv", "submission_cryoet_rankings.csv", "triage_queue.csv",
                          "ablation_table.csv", "localization_metrics.csv", "evaluation_summary.json"):
                 self.assertTrue((out / name).is_file(), name)
@@ -177,6 +194,104 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(read_volume(heatmaps[0]).shape, (16, 64, 64))
             self.assertGreaterEqual(len(list((out / "plots").glob("*.png"))), 10)
             json.loads((out / "evaluation_summary.json").read_text())
+
+            # The method must not depend on ground truth: hide it and rerun.
+            hidden = Path(tmp) / "hidden_gt"
+            (root / "sample_groundtruth").rename(hidden)
+            out_no_gt = Path(tmp) / "results_no_gt"
+            summary_no_gt = run_cryoet_qa(root, out_no_gt, config=config, workers=1, make_plots=False)
+            self.assertEqual(summary_no_gt["validation_volumes"], [])
+            self.assertFalse((out_no_gt / "submission_cryoet_rankings_calibrated.csv").exists())
+            self.assertEqual((out / "submission_cryoet_rankings.csv").read_text(),
+                             (out_no_gt / "submission_cryoet_rankings.csv").read_text())
+            self.assertEqual(summary["regions_of_interest"], summary_no_gt["regions_of_interest"])
+
+
+def synthetic_lamella(seed: int, shape=(96, 128)):
+    """2D multi-class scene: trench (4), lamella (2) inside it, band (1) below the lamella."""
+    rng = np.random.default_rng(seed)
+    labels = np.zeros(shape, dtype=np.uint8)
+    labels[10:90, 40:90] = 4
+    labels[30 + seed:45 + seed, 45:85] = 2
+    labels[45 + seed:55 + seed, 45:85] = 1
+    brightness = np.array([0.5, 0.2, 1.0, 0.0, -0.8])
+    image = brightness[labels] + rng.normal(0, 0.15, shape)
+    return image.astype(np.float32), labels
+
+
+class MultiDatasetTests(unittest.TestCase):
+    def test_fibsem_multiclass_2d(self):
+        import pandas as pd
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "FIBSEM"
+            rows, key = [], []
+            for v in range(1, 4):
+                vid = f"img_{v:04d}"
+                image, labels = synthetic_lamella(v)
+                rng = np.random.default_rng(v)
+                speckled = labels.copy()
+                speckled[rng.random(labels.shape) < 0.02] = 2
+                shifted = np.roll(labels, 6, axis=1)
+                swapped = labels.copy()
+                swapped[labels == 1] = 0
+                candidates = {"A": speckled, "B": labels, "C": shifted, "D": swapped}
+                order = list("ABCD")
+                order = order[v % 4:] + order[:v % 4]  # rotate where the proofread slot sits
+                paths = {}
+                for slot, name in zip(order, "BACD"):
+                    rel = f"data/hackathon/b/{v}/sem-{slot}_labels/{vid}.tif"
+                    (root / "raw" / f"sem-{slot}_labels").mkdir(parents=True, exist_ok=True)
+                    tifffile.imwrite(root / "raw" / f"sem-{slot}_labels" / f"{vid}.tif", candidates[name])
+                    paths[slot] = (rel, "proofread" if name == "B" else f"model_{'ACD'.index(name) + 1}")
+                (root / "raw" / "sem-A").mkdir(parents=True, exist_ok=True)
+                tifffile.imwrite(root / "raw" / "sem-A" / f"{vid}.tif", (image * 60 + 120).astype(np.uint8))
+                rows.append({"image_id": vid, "image": f"data/hackathon/b/{v}/sem-A/{vid}.tif",
+                             **{f"label_{s}": paths[s][0] for s in "ABCD"}})
+                key.append({"image_id": vid, **{s: paths[s][1] for s in "ABCD"}})
+            pd.DataFrame(rows).to_csv(root / "data.csv", index=False)
+            pd.DataFrame(key).to_csv(root / "key.csv", index=False)
+            config = CRFQAConfig.from_toml("configs/fibsem_lamella.toml")
+            config.data.root = str(root)
+            config.triage.roi_window_zyx = (1, 32, 32)
+            out = Path(tmp) / "out"
+            summary = run_cryoet_qa(None, out, config=config, workers=1, make_plots=True)
+            self.assertEqual(summary["volumes_scored"], 3)
+            self.assertEqual(len(summary["validation_volumes"]), 3)
+            submission = (out / "submission_fibsem_rankings.csv").read_text().splitlines()
+            self.assertEqual(len(submission), 1 + 3 * 4)
+            self.assertEqual(len(list((out / "error_maps").glob("*.tif"))), 3)
+            self.assertGreaterEqual(len(list((out / "plots").glob("*.png"))), 10)
+            # Key hidden -> identical method output.
+            (root / "key.csv").rename(Path(tmp) / "key_hidden.csv")
+            out2 = Path(tmp) / "out2"
+            run_cryoet_qa(None, out2, config=config, workers=1, make_plots=False)
+            self.assertEqual((out / "submission_fibsem_rankings.csv").read_text(),
+                             (out2 / "submission_fibsem_rankings.csv").read_text())
+
+    def test_slab_streaming_matches_shapes(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "Placenta"
+            for sub in ("image", "segmentations", "sample_groundtruth"):
+                (root / sub).mkdir(parents=True)
+            for v in (1, 2):
+                vid = f"WL{v:03d}"
+                raw, mask = synthetic_volume(v, shape=(20, 48, 48))
+                tifffile.imwrite(root / "image" / f"{vid}.tif", raw)
+                tifffile.imwrite(root / "sample_groundtruth" / f"{vid}_gt.tif", (~mask).astype(np.uint8))
+                for k, prediction in enumerate(degraded_candidates(~mask, v)):
+                    tifffile.imwrite(root / "segmentations" / f"{vid}_pred_{k:03d}.tif",
+                                     prediction.astype(np.uint8))
+            config = CRFQAConfig.from_toml("configs/sct_placenta.toml")
+            config.data.root = str(root)
+            config.preprocess.slab_depth = 8   # 3 slabs per volume
+            config.triage.roi_window_zyx = (8, 16, 16)
+            out = Path(tmp) / "out"
+            summary = run_cryoet_qa(None, out, config=config, workers=1, make_plots=False)
+            self.assertEqual(summary["volumes_scored"], 2)
+            self.assertEqual(len(summary["validation_volumes"]), 2)
+            heatmap = read_volume(sorted((out / "error_maps").glob("*.mrc"))[0])
+            self.assertEqual(heatmap.shape, (10, 24, 24))  # export_downsample = 2
+            self.assertTrue(np.isfinite(heatmap).all())
 
 
 if __name__ == "__main__":

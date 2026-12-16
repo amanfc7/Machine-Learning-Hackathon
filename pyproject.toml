@@ -11,6 +11,7 @@ dependencies = [
     "remotezip>=0.12.6",
     "requests>=2.34.2",
     "scipy>=1.16.3",
+    "streamlit>=1.40.0",
     "tifffile>=2026.12.12",
     "tqdm>=4.70.2",
 ]

@@ -2,8 +2,13 @@
 # Voxel size: 15.84 A (bin 8). Vesicles are ~40-50 nm, i.e. ~25-32 voxels across.
 
 [data]
+dataset = "cryoet"
 root = "data/CryoET_Synaptic_Vesicle"
 voxel_size_angstrom = 15.84
+record_id = "24830753"
+remote_zip = "CryoET_Synaptic_Vesicle.zip"
+remote_members = "(image|segmentations|sample_groundtruth)/"
+classes = [1]
 
 [preprocess]
 clip_percentiles = [1.0, 99.0]

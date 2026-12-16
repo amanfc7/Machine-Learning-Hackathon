@@ -238,7 +238,14 @@ def in_plane_structure(ndim: int) -> np.ndarray:
     return structure
 
 
-def phi_edge(mask: np.ndarray, contrast: ContrastModel) -> dict[str, float]:
+def move_structure(ndim: int, mode: str = "in_plane") -> np.ndarray:
+    """Structuring element for boundary moves: in-plane (missing wedge) or full 3D."""
+    if mode == "3d":
+        return ndimage.generate_binary_structure(ndim, 1)
+    return in_plane_structure(ndim)
+
+
+def phi_edge(mask: np.ndarray, contrast: ContrastModel, structure: np.ndarray | None = None) -> dict[str, float]:
     """Contrast-sensitive Potts energy and its boundary local-optimality gap.
 
     The per-face Potts penalty exp(-|grad I|^2 / 2 sigma^2) is low where the label
@@ -246,7 +253,7 @@ def phi_edge(mask: np.ndarray, contrast: ContrastModel) -> dict[str, float]:
     local minimum of the mean penalty under one-voxel in-plane boundary moves, so
     phi_edge = E(y) - min(E(erode y), E(dilate y)) (negative = local minimum).
     """
-    structure = in_plane_structure(mask.ndim)
+    structure = in_plane_structure(mask.ndim) if structure is None else structure
     potts_sum, faces = contrast.boundary_statistics(mask)
     current = potts_sum / faces if faces else 1.0
     eroded = contrast.mean_boundary_affinity(ndimage.binary_erosion(mask, structure))
@@ -285,7 +292,88 @@ def component_morphology(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return sizes, np.minimum(sphericity, 1.0)
 
 
+def phi_tissue(mask: np.ndarray, config: EnergyConfig) -> dict[str, float]:
+    """Placenta sCT topology prior: penalise 'Swiss-cheese' fragmentation.
+
+    beta_0-type term: small foreground islands; beta_2-type term: small enclosed
+    background holes (cavities). Counts are per megavoxel and log-compressed so
+    that both sub-terms live on a comparable scale.
+    """
+    structure = ndimage.generate_binary_structure(mask.ndim, 1)
+    megavoxels = mask.size / 1e6
+    small = config.small_component_voxels
+    labels, count = ndimage.label(mask, structure=structure)
+    sizes = np.bincount(labels.ravel(), minlength=count + 1)[1:] if count else np.zeros(0, int)
+    del labels
+    holes, hole_count = ndimage.label(~mask, structure=structure)
+    hole_sizes = np.bincount(holes.ravel(), minlength=hole_count + 1)[1:] if hole_count else np.zeros(0, int)
+    # Holes touching the volume border are open pores, not enclosed cavities.
+    border = np.unique(np.concatenate([
+        holes[tuple(slice(None) if a != axis else face for a in range(mask.ndim))].ravel()
+        for axis in range(mask.ndim) for face in (0, -1)
+    ]))
+    del holes
+    enclosed = np.ones(hole_count, dtype=bool)
+    enclosed[border[border > 0] - 1] = False
+    islands = int((sizes < small).sum())
+    cavities = int(((hole_sizes < small) & enclosed).sum())
+    fragment_mass = float(sizes[sizes < small].sum() / max(sizes.sum(), 1))
+    return {
+        "physics": float(np.log1p(islands / megavoxels) + np.log1p(cavities / megavoxels)) + fragment_mass,
+        "small_islands_per_megavoxel": islands / megavoxels,
+        "small_cavities_per_megavoxel": cavities / megavoxels,
+        "fragment_fraction": fragment_mass,
+        "components": int(count),
+        "enclosed_cavities": int(enclosed.sum()),
+    }
+
+
+def phi_lamella(labels: np.ndarray, classes: list[int], config: EnergyConfig) -> dict[str, float]:
+    """FIB-SEM layout prior on the full label map (2D image stored as depth 1).
+
+    * fragmentation: each structure (trench, lamella, band, ...) should be one
+      region -> mass outside the largest component of each class;
+    * speckle: small components of any class per megapixel (log-compressed);
+    * vertical layout: for every configured (upper, lower) pair the upper class's
+      centroid must lie above the lower class's centroid.
+    """
+    structure = ndimage.generate_binary_structure(labels.ndim, 1)
+    outside_largest, small_count = [], 0
+    centroids = {}
+    for value in classes:
+        mask = labels == value
+        if not mask.any():
+            outside_largest.append(1.0)
+            continue
+        components, count = ndimage.label(mask, structure=structure)
+        sizes = np.bincount(components.ravel(), minlength=count + 1)[1:]
+        outside_largest.append(float(1.0 - sizes.max() / sizes.sum()))
+        small_count += int((sizes < config.small_component_voxels).sum())
+        centroids[value] = float(np.nonzero(mask)[-2].mean())  # mean row (y)
+    height = labels.shape[-2]
+    violations = [
+        max(0.0, (centroids[upper] - centroids[lower]) / height)
+        for upper, lower in config.layout_above if upper in centroids and lower in centroids
+    ]
+    fragmentation = float(np.mean(outside_largest)) if outside_largest else 1.0
+    speckle = float(np.log1p(small_count / (labels.size / 1e6)))
+    layout = float(np.sum(violations)) if violations else 0.0
+    return {
+        "physics": fragmentation + speckle + 10.0 * layout,
+        "fragmentation": fragmentation,
+        "small_components_per_megapixel": small_count / (labels.size / 1e6),
+        "layout_violation": layout,
+    }
+
+
 def phi_physics(mask: np.ndarray, config: EnergyConfig) -> dict[str, float]:
+    """Dispatch to the dataset's binary physics prior (vesicles or tissue)."""
+    if config.physics == "tissue":
+        return phi_tissue(mask, config)
+    return phi_vesicles(mask, config)
+
+
+def phi_vesicles(mask: np.ndarray, config: EnergyConfig) -> dict[str, float]:
     """Penalise noise fragments, merged blobs and non-spherical vesicles."""
     sizes, sphericity = component_morphology(mask)
     if sizes.size == 0:
@@ -328,6 +416,7 @@ def score_predictions(
     energy: EnergyConfig | None = None,
     preprocess: PreprocessConfig | None = None,
     contrast: ContrastModel | None = None,
+    with_physics: bool = True,
 ) -> EnergyResult:
     """Compute the four CRF potentials for every candidate of one (normalised) image."""
     energy = energy or EnergyConfig()
@@ -338,6 +427,7 @@ def score_predictions(
     if predictions.shape[0] < 2:
         raise ValueError("At least two predictions are required for leave-one-out consensus.")
     contrast = contrast or ContrastModel.build(image, preprocess, energy)
+    structure = move_structure(image.ndim, energy.boundary_moves)
     model_weights = prediction_reliability(predictions)
     features = np.empty((predictions.shape[0], 4), dtype=np.float64)
     diagnostics = []
@@ -348,8 +438,8 @@ def score_predictions(
         )
         logit = appearance_logit(contrast.smoothed, mixtures)
         normalizer = float(consensus.sum(dtype=np.float64))
-        edge = phi_edge(mask, contrast)
-        physics = phi_physics(mask, energy)
+        edge = phi_edge(mask, contrast, structure)
+        physics = phi_physics(mask, energy) if with_physics else {"physics": 0.0}
         features[index] = (
             phi_consensus(mask, consensus),
             phi_appearance(mask, logit, normalizer),
@@ -364,3 +454,45 @@ def score_predictions(
         })
         del consensus, logit
     return EnergyResult(features, diagnostics, model_weights, contrast.sigma)
+
+
+def infer_classes(labels: np.ndarray) -> list[int]:
+    """Foreground label values present in any candidate (method-side, no GT)."""
+    return [int(v) for v in np.unique(labels) if v != 0]
+
+
+def score_labels(
+    image: np.ndarray,
+    labels: np.ndarray,
+    energy: EnergyConfig | None = None,
+    preprocess: PreprocessConfig | None = None,
+    classes: list[int] | None = None,
+) -> EnergyResult:
+    """Multi-class CRF potentials: binary one-vs-rest energies macro-averaged over classes.
+
+    For binary data (classes = [1]) this is exactly ``score_predictions``. For the
+    FIB-SEM layout prior, phi_phys is evaluated once on the full label map.
+    """
+    energy = energy or EnergyConfig()
+    preprocess = preprocess or PreprocessConfig()
+    classes = list(classes) if classes else infer_classes(labels)
+    contrast = ContrastModel.build(image, preprocess, energy)
+    label_level_physics = energy.physics == "lamella"
+    per_class = [
+        score_predictions(image, labels == value, energy, preprocess, contrast,
+                          with_physics=not label_level_physics)
+        for value in classes
+    ]
+    features = np.mean([result.features for result in per_class], axis=0)
+    diagnostics = []
+    for index in range(labels.shape[0]):
+        merged = {}
+        for key in per_class[0].diagnostics[index]:
+            merged[key] = float(np.mean([r.diagnostics[index][key] for r in per_class]))
+        if label_level_physics:
+            physics = phi_lamella(labels[index], classes, energy)
+            features[index, 3] = physics.pop("physics")
+            merged.update(physics)
+        diagnostics.append(merged)
+    weights = np.mean([result.model_weights for result in per_class], axis=0)
+    return EnergyResult(features, diagnostics, weights, contrast.sigma)

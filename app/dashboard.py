@@ -1,22 +1,17 @@
-"""Interactive CRF-QA triage viewer (matplotlib widgets, no web server needed).
+"""Streamlit dashboard for reviewing ranked CryoET segmentation candidates.
 
-    uv run python app/dashboard.py [--results results/cryoet_crfqa] [--data-dir data/CryoET_Synaptic_Vesicle]
-
-Layout: triage queue (click a tomogram), slice view with the selected
-candidate contour + CRF-QA heatmap + ROI boxes, z slider, energy breakdown bars,
-and buttons to jump to ROI 1-3 or step through the queue.
-Keys: up/down = z, n/p = next/previous tomogram, 1/2/3 = jump to ROI.
+Run with ``uv run streamlit run app/dashboard.py`` after generating CRF-QA results.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -40,7 +35,7 @@ class TriageDashboard:
         self.triage = pd.read_csv(results / "triage_queue.csv")
         self.rankings = pd.read_csv(results / "candidate_rankings.csv", dtype={"candidate_id": str})
         summary = json.loads((results / "evaluation_summary.json").read_text())
-        self.weights = np.asarray([summary["calibrated_weights"][t] for t in TERM_NAMES])
+        self.weights = np.asarray([summary["term_weights"][t] for t in TERM_NAMES])
         self.rois = summary["regions_of_interest"]
         self.entries = {e.volume_id: e for e in discover_cryoet_volumes(data_dir)}
         self.queue = list(self.triage["volume_id"])
@@ -207,20 +202,154 @@ class TriageDashboard:
             self.jump_to_roi(int(event.key) - 1)
 
 
+@st.cache_data(show_spinner=False, max_entries=2)
+def load_case(results_dir: str, data_dir: str, volume_id: str):
+    entry = next(item for item in discover_cryoet_volumes(data_dir) if item.volume_id == volume_id)
+    image = normalize_volume(read_volume(entry.image_path))
+    rankings = pd.read_csv(Path(results_dir) / "candidate_rankings.csv", dtype={"candidate_id": str})
+    group = rankings[rankings["volume_id"] == volume_id].sort_values("rank")
+    if group.empty:
+        raise ValueError(f"No candidate rankings found for {volume_id}.")
+    best_candidate = str(group.iloc[0]["candidate_id"])
+    prediction_path = dict(entry.predictions)[best_candidate]
+    mask = load_binary_mask(prediction_path, image.shape)
+    reference = (load_binary_mask(entry.ground_truth_path, image.shape)
+                 if entry.ground_truth_path is not None else None)
+    heatmap_path = Path(results_dir) / "error_maps" / f"{volume_id}_heatmap.mrc"
+    heatmap = read_volume(heatmap_path).astype(np.float32) if heatmap_path.is_file() else None
+    return image, mask, reference, heatmap, group
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="CRF-QA triage dashboard")
-    parser.add_argument("--results", type=Path, default=Path("results/cryoet_crfqa"))
-    parser.add_argument("--data-dir", type=Path, default=Path("data/CryoET_Synaptic_Vesicle"))
-    parser.add_argument("--headless", action="store_true", help="Render a screenshot instead of a window.")
-    args = parser.parse_args()
-    dashboard = TriageDashboard(args.results, args.data_dir)
-    if args.headless:
-        out = args.results / "plots" / "16_dashboard_screenshot.png"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        dashboard.fig.savefig(out, dpi=110)
-        print(f"Saved {out}")
-    else:
-        plt.show()
+    st.set_page_config(page_title="CRF-QA Triage", layout="wide")
+    st.title("CryoET CRF-QA Triage")
+
+    with st.sidebar:
+        st.header("Review queue")
+        results_dir = Path(st.text_input("Results directory", "results/cryoet_crfqa"))
+        data_dir = Path(st.text_input("CryoET data directory", "data/CryoET_Synaptic_Vesicle"))
+
+    required = (results_dir / "triage_queue.csv", results_dir / "candidate_rankings.csv",
+                results_dir / "evaluation_summary.json")
+    if not all(path.is_file() for path in required):
+        st.error("Run the CRF-QA pipeline first, then point the dashboard at its results directory.")
+        st.stop()
+
+    triage = pd.read_csv(required[0])
+    summary = json.loads(required[2].read_text())
+    if triage.empty:
+        st.warning("The triage queue is empty.")
+        st.stop()
+
+    ordered_ids = triage["volume_id"].tolist()
+    labels = {
+        row.volume_id: f"{int(row.review_priority):02d}  {row.volume_id}  risk {row.risk_score:+.3f}"
+        for row in triage.itertuples()
+    }
+    with st.sidebar:
+        selected_id = st.selectbox("Tomogram", ordered_ids, format_func=labels.__getitem__)
+
+    try:
+        image, mask, reference, heatmap, group = load_case(str(results_dir), str(data_dir), selected_id)
+    except Exception as error:
+        st.error(f"Could not load {selected_id}: {error}")
+        st.stop()
+
+    rois = summary.get("regions_of_interest", {}).get(selected_id, [])
+    slice_key = f"slice_{selected_id}"
+    initial_z = ((rois[0]["start_zyx"][0] + rois[0]["end_zyx"][0]) // 2
+                 if rois else image.shape[0] // 2)
+    if slice_key not in st.session_state:
+        st.session_state[slice_key] = min(initial_z, image.shape[0] - 1)
+
+    with st.sidebar:
+        st.subheader("Slice and overlays")
+        roi_columns = st.columns(3)
+        for index, column in enumerate(roi_columns):
+            if index < len(rois):
+                roi = rois[index]
+                center_z = (roi["start_zyx"][0] + roi["end_zyx"][0]) // 2
+                column.button(
+                    f"ROI {index + 1}",
+                    key=f"roi_{selected_id}_{index}",
+                    on_click=lambda key=slice_key, z=center_z: st.session_state.__setitem__(key, z),
+                    width="stretch",
+                )
+            else:
+                column.button(f"ROI {index + 1}", disabled=True, key=f"roi_disabled_{selected_id}_{index}",
+                              width="stretch")
+        z = st.slider("Z slice", 0, image.shape[0] - 1, key=slice_key)
+        show_heatmap = st.checkbox("Error heatmap", value=True)
+        show_prediction = st.checkbox("Best candidate", value=True)
+        show_reference = st.checkbox("Ground truth", value=reference is not None, disabled=reference is None)
+        st.dataframe(triage[["review_priority", "volume_id", "risk_score"]], hide_index=True,
+                     width="stretch", height=300)
+
+    row = triage[triage["volume_id"] == selected_id].iloc[0]
+    image_column, detail_column = st.columns((1.6, 1), gap="large")
+    with image_column:
+        figure, axis = plt.subplots(figsize=(8, 7))
+        slice_image = image[z]
+        axis.imshow(slice_image, cmap="gray", vmin=np.percentile(slice_image, 1),
+                    vmax=np.percentile(slice_image, 99))
+        if show_heatmap and heatmap is not None:
+            axis.imshow(heatmap[z], cmap=HEAT, vmin=0, vmax=1, alpha=0.65)
+        if show_prediction and mask[z].any():
+            axis.contour(mask[z], levels=[0.5], colors=[SERIES[0]], linewidths=0.9)
+        if show_reference and reference is not None and reference[z].any():
+            axis.contour(reference[z], levels=[0.5], colors=[SERIES[5]], linewidths=0.9, linestyles="--")
+        for index, roi in enumerate(rois):
+            (z0, y0, x0), (z1, y1, x1) = roi["start_zyx"], roi["end_zyx"]
+            axis.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False,
+                                     edgecolor=SERIES[2], linewidth=1.8 if z0 <= z < z1 else 0.7,
+                                     linestyle="-" if z0 <= z < z1 else ":"))
+            axis.text(x0 + 2, y0 + 10, f"ROI {index + 1}", color=SERIES[2], fontsize=8, weight="bold")
+        axis.set_title(f"{selected_id}  |  z={z}/{image.shape[0] - 1}")
+        axis.set_axis_off()
+        figure.tight_layout()
+        st.pyplot(figure, width="stretch")
+        plt.close(figure)
+
+    with detail_column:
+        st.subheader("Triage summary")
+        st.metric("Review priority", f"{int(row['review_priority'])} / {len(triage)}")
+        st.metric("Risk score", f"{row['risk_score']:+.3f}")
+        metric_columns = st.columns(2)
+        metric_columns[0].metric("Energy variance", f"{row['energy_variance']:.3f}")
+        metric_columns[1].metric("Minimum energy", f"{row['minimum_energy']:+.3f}")
+        st.caption(f"Volume shape (z, y, x): {image.shape}  |  Best candidate: {group.iloc[0]['candidate_id']}")
+
+        features = group[[f"phi_{term}" for term in TERM_NAMES]].to_numpy()
+        contributions = standardize_within_volume(features) * np.asarray(
+            [summary["term_weights"][term] for term in TERM_NAMES]
+        )
+        y_positions = np.arange(len(group))[::-1]
+        positive, negative = np.zeros(len(group)), np.zeros(len(group))
+        energy_figure, energy_axis = plt.subplots(figsize=(7, 4.5))
+        for term_index, term in enumerate(TERM_NAMES):
+            values = contributions[:, term_index]
+            energy_axis.barh(y_positions, values, left=np.where(values >= 0, positive, negative),
+                             color=TERM_COLORS[term], edgecolor="white", height=0.7, label=term)
+            positive += np.maximum(values, 0)
+            negative += np.minimum(values, 0)
+        energy_axis.scatter(contributions.sum(axis=1), y_positions, marker="|", s=120, color=TEXT, zorder=3)
+        energy_axis.set_yticks(y_positions, [f"#{rank}  {candidate}" for rank, candidate in
+                                             zip(group["rank"], group["candidate_id"])], fontsize=8)
+        energy_axis.axvline(0, color="#666666", linewidth=0.8)
+        energy_axis.legend(fontsize=8, ncol=2, loc="lower right")
+        energy_axis.set_title("Candidate energy contributions (lower is better)")
+        energy_figure.tight_layout()
+        st.pyplot(energy_figure, width="stretch")
+        plt.close(energy_figure)
+
+        if rois:
+            st.subheader("Priority regions")
+            st.dataframe(pd.DataFrame([
+                {"ROI": index + 1, "Z": f"{roi['start_zyx'][0]}–{roi['end_zyx'][0]}",
+                 "Y": f"{roi['start_zyx'][1]}–{roi['end_zyx'][1]}",
+                 "X": f"{roi['start_zyx'][2]}–{roi['end_zyx'][2]}", "Mean error": roi["mean_error"]}
+                for index, roi in enumerate(rois)
+            ]), hide_index=True, width="stretch")
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ Technical documentation for the CryoET part of Challenge 1.8 (Rosalind Franklin 
 3. [Pipeline overview](#3-pipeline-overview)
 4. [Pre-processing](#4-pre-processing)
 5. [The diagnostic CRF energy](#5-the-diagnostic-crf-energy)
-6. [Calibrating the weights](#6-calibrating-the-weights)
+6. [Fixed weights and the ground-truth firewall](#6-fixed-weights-and-the-ground-truth-firewall)
 7. [Spatial error maps](#7-spatial-error-maps)
 8. [Expert-review triage](#8-expert-review-triage)
 9. [Evaluation metrics](#9-evaluation-metrics)
@@ -34,7 +34,7 @@ Each tomogram $x$ (a 3D volume, $Z \times 512 \times 512$ voxels) comes with $K 
 2. produce **spatial maps** that show where the chosen segmentation is probably wrong;
 3. **prioritise** tomograms and regions for expert review.
 
-Ground truth (GT) exists for only 5 of the 47 tomograms (CryoET008, 020, 024, 030, 042). We use these only to **calibrate four scalar weights** and to **evaluate**. No segmentation model is trained.
+Ground truth (GT) exists for only 5 of the 47 tomograms (CryoET008, 020, 024, 030, 042). **The method has no dependency on this GT.** Nothing is trained, fitted, tuned or selected on it. The GT is read only by a separate validation stage that runs after all method outputs have been written (§6).
 
 Quality is measured by the Dice coefficient against GT:
 
@@ -67,22 +67,19 @@ These findings come from [scripts/analyze_cryoet_data.py](../scripts/analyze_cry
 ## 3. Pipeline overview
 
 ```
-              ┌──────────────── Pass 1 (parallel, cached) ────────────────┐
+ ═══════════════════════ METHOD (never reads ground truth) ═══════════════════════
  tomogram x ──► normalise ──► contrast model ──► φ_cons, φ_app, φ_edge, φ_phys  (per candidate)
  8 candidates ┘                                                         │
+                                         fixed weights w = (¼, ¼, ¼, ¼) ▼
+              rankings + submission CSV ── selected candidate k* = argmin E per tomogram
+                                                                        │
+              edge residual + mean-field belief shift → heatmap (.mrc), Top-3 ROIs
+              risk score → triage queue
+ ═════════════════ VALIDATION (only stage that reads sample_groundtruth/) ═════════
+              Dice of all candidates, ablation of term subsets,
+              voxel AUROC / triage efficiency / ROI capture of the maps
                                                                         ▼
-              ┌──────────── Calibration (5 GT tomograms) ─────────────────┐
-              │ pairwise logistic ranking → weights w₁..w₄, LOTO-CV ablation│
-              └────────────────────────────┬──────────────────────────────┘
-                                           ▼
-              rankings + submission CSV ── selected candidate k* per tomogram
-                                           │
-              ┌──────────────── Pass 2 (parallel, cached) ────────────────┐
-              │ edge residual + mean-field belief shift → heatmap (.mrc)   │
-              │ Top-3 ROIs, localisation metrics on GT tomograms           │
-              └────────────────────────────┬──────────────────────────────┘
-                                           ▼
-                        risk score + triage queue + plots + dashboard
+                                       reports, plots, dashboard
 ```
 
 ---
@@ -106,10 +103,8 @@ $$
 **Robust edge scale.** In low-dose cryoET almost all voxels are noise-dominated. The median gradient magnitude is therefore a robust (MAD-like) noise scale. The Potts bandwidth is
 
 $$
-\sigma = c \cdot \operatorname{median}_i(g_i), \qquad c = 2 .
+\sigma = c \cdot \operatorname{median}_i(g_i), \qquad c = 1 \text{ (plan default, not tuned)} .
 $$
-
-($c = 2$ was chosen on the GT subset; $c = 1$ saturates the affinity. See §12.)
 
 **Contrast-sensitive face affinity.** For every face $f = (i, j)$ between 6-neighbours along axis $a$:
 
@@ -242,47 +237,63 @@ This makes the weights comparable across terms with very different raw scales. B
 
 ---
 
-## 6. Calibrating the weights
+## 6. Fixed weights and the ground-truth firewall
 
-([ranker.py](../src/crfqa/ranker.py))
+([ranker.py](../src/crfqa/ranker.py), [validation.py](../src/crfqa/validation.py), [pipeline.py](../src/crfqa/pipeline.py))
 
-### 6.1 Pairwise logistic ranking
+### 6.1 No learned parameters
 
-For every GT tomogram and every ordered pair $(a, b)$ with $\mathrm{Dice}_a > \mathrm{Dice}_b$, the model should give the better candidate lower energy:
-
-$$
-P(a \succ b) = \sigma\big(E_w(y_b) - E_w(y_a)\big) = \sigma\big(w^\top (z_b - z_a)\big).
-$$
-
-The weights minimise a gap-weighted logistic loss with L2 regularisation, subject to non-negativity (every potential must keep its "lower = better" meaning):
+The term weights are **fixed a priori** in the config (`[energy] term_weights`), with equal weight by default:
 
 $$
-\min_{w \ge 0} \;\; \frac{1}{|\mathcal P|} \sum_{(a,b) \in \mathcal P} \gamma_{ab} \log\!\big(1 + e^{-w^\top (z_b - z_a)}\big) + \frac{\lambda}{2} \|w\|^2,
-\qquad \gamma_{ab} = \frac{\mathrm{Dice}_a - \mathrm{Dice}_b}{\overline{\text{gap}}},\;\; \lambda = 0.02 .
+w = (w_{\text{cons}}, w_{\text{app}}, w_{\text{edge}}, w_{\text{phys}}) = (\tfrac14, \tfrac14, \tfrac14, \tfrac14),
+\qquad E(y_k) = \sum_t w_t\, z_{k,t}.
 $$
 
-The optimiser is projected gradient descent (400 steps, learning rate 0.08). Afterwards $w$ is normalised to $\sum_t w_t = 1$. Pairs with a large Dice gap count more, because they are more reliable supervision.
+Equal weights are the natural uninformed choice *because* of the within-tomogram standardisation (§5.5): every term has unit spread across the candidates, so equal weights mean equal influence. Every other hyperparameter comes from the execution plan, the original sample implementation, or physics (vesicle size at 15.84 Å per voxel). None was tuned on the sample GT.
 
-### 6.2 Leave-one-tomogram-out (LOTO) cross-validation
+### 6.2 The ground-truth firewall
 
-With 5 GT tomograms we fit $w$ on 4 and evaluate on the held-out one, 5 times. **Every reported number for a calibrated method comes from tomograms its weights never saw.** The final weights used for the 42 unannotated tomograms are fitted on all 5.
+The pipeline is split so that GT independence holds **by construction**:
 
-### 6.3 Ablation methods
+1. **Method stages** (`score_volume`, `map_volume`, ranking, submission, risk, ROIs) load only the tomogram and the candidate masks. They never open `sample_groundtruth/`.
+2. **Validation stage** ([validation.py](../src/crfqa/validation.py)) is the only code that reads GT. It runs after the submission, rankings, heatmaps, ROIs and triage queue are final, and nothing it computes feeds back.
+3. A unit test hides the GT folder, reruns the pipeline, and asserts that the submission CSV and ROIs are **byte-identical** with and without GT.
+4. `--no-validation` runs the method without touching the GT at all.
+
+Because nothing is fitted, the validation numbers for CRF-QA and its ablations need no cross-validation: every GT tomogram is a genuine test case. The one exception is the comparison method CRF-QA (calibrated) (§6.4), which is fitted to GT and therefore evaluated leave-one-volume-out.
+
+### 6.3 Ablation methods (validation only)
 
 | Method | Terms | Weights |
 |---|---|---|
 | Consensus-only | φcons | — |
 | Appearance-only / Edge-only / Physics-only | one term | — |
-| Image-only CRF (uncalibrated) | φapp, φedge, φphys | equal |
-| Image-only CRF (calibrated) | φapp, φedge, φphys | LOTO-fitted |
-| Uncalibrated CRF | all four | equal (¼ each) |
-| Calibrated CRF-QA | all four | LOTO-fitted |
+| Image-only CRF | φapp, φedge, φphys | equal (⅓ each) |
+| **CRF-QA** (the submitted method) | all four | equal (¼ each) |
+| CRF-QA (calibrated) (comparison, uses GT) | all four | fitted to GT Dice, §6.4 |
 
----
+### 6.4 Calibrated comparison: CRF-QA (calibrated)
+
+To show what fitting the weights to ground truth would buy, the experiment also contains a **calibrated** variant of the same energy. It is a separate method and the only part of the pipeline that is fitted to GT. It runs inside the validation stage, after the GT-free outputs are final, and writes its own submission file (`submission_<dataset>_rankings_calibrated.csv`). The GT-free submission and the firewall test (§6.2) are unaffected.
+
+**Model.** The same standardised features $z_{k,t}$ (§5.5), with non-negative weights $w \ge 0$ learned by pairwise logistic ranking (RankNet). For a GT volume $v$, every pair of candidates where $i$ has higher Dice than $j$ should get lower energy, i.e. $w^\top (z_j - z_i) > 0$:
+
+$$
+\mathcal L(w) = \frac{1}{|V|}\sum_{v \in V} \frac{\sum_{(i,j)} g_{ij}\, \log\!\big(1 + e^{-w^\top (z_j - z_i)}\big)}{\sum_{(i,j)} g_{ij}} + \lambda \lVert w \rVert^2,
+\qquad g_{ij} = \mathrm{Dice}_i - \mathrm{Dice}_j > 10^{-4}.
+$$
+
+- **Pair weights** $g_{ij}$: confusing two near-identical candidates costs little; confusing a good and a bad one costs a lot.
+- **Every GT volume counts equally**, whatever its number of candidate pairs.
+- **$\lambda = 10^{-2}$** keeps $\lVert w \rVert$ finite. Only the direction of $w$ matters for ranking, so $w$ is reported normalised to sum 1.
+- **$w \ge 0$** keeps every term a penalty, which also makes the weights interpretable. Optimised with L-BFGS-B.
+
+**Honest evaluation: leave-one-volume-out.** Each GT volume is ranked with weights fitted on the *other* GT volumes only. The reported metrics are the mean over these held-out volumes. This needs at least 2 GT volumes; with 2 (placenta), every fold is fitted on a single volume. The calibrated submission uses weights fitted on *all* GT volumes, so its rankings of the GT volumes themselves are in-sample.
 
 ## 7. Spatial error maps
 
-([spatial.py](../src/crfqa/spatial.py)) Maps are computed for the **selected** candidate $y^* = y_{k^*}$, the one an expert would actually review. On GT tomograms, $k^*$ is the held-out LOTO choice, so localisation scores are honest.
+([spatial.py](../src/crfqa/spatial.py)) Maps are computed for the **selected** candidate $y^* = y_{k^*}$ with $k^* = \arg\min_k E(y_k)$, the one an expert would actually review. The selection never involves GT.
 
 ### 7.1 Edge residual map
 
@@ -356,7 +367,7 @@ $$
 \textstyle\sum_{\text{box}} = S_{z_2y_2x_2} - S_{z_1y_2x_2} - S_{z_2y_1x_2} - S_{z_2y_2x_1} + S_{z_1y_1x_2} + S_{z_1y_2x_1} + S_{z_2y_1x_1} - S_{z_1y_1x_1}.
 $$
 
-All $64^3$-voxel windows are scored by mean heat. The best one is taken, its neighbourhood (half a window per axis) is suppressed, and this repeats 3 times. The result is three non-overlapping boxes per tomogram, each about 0.8% of a typical volume.
+All $64^3$-voxel windows are scored by mean heat. The best one is taken, every window that would overlap it is suppressed, and this repeats 3 times. The result is three disjoint boxes per tomogram, each about 1% of a typical volume.
 
 ---
 
@@ -382,57 +393,59 @@ All $64^3$-voxel windows are scored by mean heat. The best one is taken, its nei
 
 ## 10. Results
 
-Run: 47 tomograms × 8 candidates, 3 workers, about 25 minutes. Numbers are from `results/cryoet_crfqa/`.
+Run: 47 tomograms × 8 candidates, 3 workers. Fixed equal weights, $c = 1$, nothing fitted to ground truth. Numbers are from `results/cryoet_crfqa/`; the 5 GT tomograms are used **only** to compute the metrics below.
 
-### 10.1 Ranking (LOTO on 5 GT tomograms)
+### 10.1 Ranking (5 GT tomograms, validation only)
 
 | Method | Spearman ρ | Kendall τ | Top-1 | Dice regret | NDCG |
 |---|---|---|---|---|---|
-| Consensus-only | **0.64** | 0.49 | 0.40 | 0.011 | 0.94 |
-| Appearance-only | 0.34 | 0.21 | 0.00 | 0.025 | 0.89 |
-| Edge-only | 0.49 | 0.36 | 0.40 | 0.010 | 0.89 |
+| Consensus-only | 0.64 | 0.49 | 0.40 | 0.011 | 0.94 |
+| Appearance-only | 0.38 | 0.24 | 0.00 | 0.025 | 0.89 |
+| Edge-only | 0.50 | 0.36 | 0.00 | 0.039 | 0.84 |
 | Physics-only | 0.38 | 0.29 | 0.00 | 0.056 | 0.81 |
-| Image-only CRF (uncalibrated) | 0.56 | 0.39 | 0.60 | **0.005** | 0.93 |
-| **Image-only CRF (calibrated)** | 0.63 | **0.50** | **0.60** | **0.005** | **0.94** |
-| Uncalibrated CRF | 0.60 | 0.46 | 0.60 | 0.012 | 0.93 |
-| Calibrated CRF-QA | 0.60 | 0.44 | 0.40 | 0.006 | 0.94 |
+| Image-only CRF (app + edge + phys) | 0.69 | 0.49 | 0.40 | 0.006 | 0.94 |
+| **CRF-QA (all four, ¼ each)** | **0.70** | **0.53** | **0.60** | **0.002** | **0.95** |
+| CRF-QA (calibrated), leave-one-out | 0.70 | 0.51 | 0.40 | 0.006 | 0.95 |
 | Random (expected) | 0.00 | 0.00 | 0.125 | — | — |
 
-**Calibrated weights** (all 5 GT tomograms): consensus 0.36, appearance 0.32, edge 0.32, physics 0.00. Image-only calibrated weights per fold: appearance 0.46–0.55, edge 0.36–0.44, physics 0.04–0.18.
+Calibrated weights fitted on all 5 GT tomograms: consensus 0.32, appearance 0.34, edge 0.35, physics 0.00. Per fold the weights are stable (consensus 0.24–0.34, appearance 0.28–0.40, edge 0.31–0.36, physics 0–0.06; plot 04).
+
+Per tomogram, CRF-QA reaches ρ = 0.93 (008), 0.74 (020), 0.36 (024), 0.69 (030) and 0.76 (042). It picks the true best candidate in 020, 030 and 042; in 008 and 024 it misses by 0.007 and 0.003 Dice.
 
 **How to read this table**
 
-- **Every method beats chance by a wide margin.** The best pick is found 3× more often than at random (0.60 vs 0.125). When the pick is wrong, it costs on average only 0.005 Dice; the per-tomogram Dice spread is about 0.09.
-- **The image-only CRF matches consensus voting** (ρ 0.63 vs 0.64) and selects better (Top-1 0.60 vs 0.40, regret 0.005 vs 0.011). This is the key result. The image evidence alone reaches the level of the vote between degraded copies that the organisers warned about.
-- **Combining terms helps.** No single image term exceeds ρ = 0.49, but together they reach 0.56 (equal weights) and 0.63 (calibrated). The terms capture different failure modes (plot 15 shows their correlations).
-- **Physics gets zero weight once consensus is present.** Consensus already punishes speckle very strongly (§5.1), so the fragment information is redundant. Without consensus, physics keeps a small positive weight.
-- **Statistical caution.** With 5 tomograms and 8 candidates each, one tomogram changes Top-1 by 0.2. The differences among the top four methods (ρ 0.56–0.64) are **not** statistically distinguishable. Only "all methods ≫ random" and "image-only ≈ consensus" are robust conclusions.
-- **Per tomogram**, CryoET024 is the hardest: every term is weak there, including consensus (ρ = 0.19), and the held-out calibrated CRF reaches ρ = 0.29. CryoET008 is the easiest (held-out ρ = 0.86 full, 0.98 image-only).
+- **Every combined method beats chance by a wide margin.** The best pick is found almost 5× more often than at random (0.60 vs 0.125). When the pick is wrong, it costs on average only 0.002 Dice; the Dice spread within a tomogram is about 0.09.
+- **No single term is enough.** The best single term (consensus) has ρ = 0.64. Each image term alone is weak (0.38–0.50), and none of them ever selects the best candidate by itself (Top-1 0). Summed, they reach ρ = 0.69, because each term catches a different failure mode: edge sees eroded and dilated masks, physics sees speckle, appearance sees systematic intensity mistakes.
+- **The image-only CRF is as good as consensus voting** (ρ 0.69 vs 0.64, regret 0.006 vs 0.011) without looking at the other candidates. This matters because consensus profits from this dataset's construction (every candidate is a degraded copy of the same GT, §12).
+- **Calibration buys nothing on CryoET.** Held out, the calibrated energy has the same ρ (0.70) and selects slightly worse (Top-1 0.40 vs 0.60, regret 0.006 vs 0.002). The fitted weights are close to equal for consensus, appearance and edge. The only real change is that physics is dropped: consensus already punishes speckle strongly (§5.1), so the physics term is redundant once both are present. So equal weights are already near the best that 5 GT tomograms can identify.
+- **The fixed-weight numbers are honest out-of-sample numbers.** Earlier versions calibrated the weights and the edge scale $c$ on the same 5 tomograms. Both have been removed, so none of the numbers above saw the GT in any way.
+- **Statistical caution.** With 5 tomograms and 8 candidates each, one tomogram changes Top-1 by 0.2. "All combined methods ≫ random" and "image-only ≈ consensus" are robust; the exact order of the top three is not.
+- **CryoET024 is the hardest tomogram.** Every term is weak there (plot 03), but the selected candidate is still within 0.003 Dice of the best.
 
 ### 10.2 Error localisation (selected candidate, GT tomograms)
 
-| Map | Mean voxel AUROC | Error captured in top 5% of voxels |
+| Map | Mean voxel AUROC (min–max) | Error captured in top 5% of voxels |
 |---|---|---|
-| CRF-QA heatmap | 0.993 | 99.7% |
+| CRF-QA heatmap | 0.993 (0.987–0.996) | 99.7% |
 | Mean-field belief shift | 0.998 | 100% |
 | Ensemble entropy (baseline) | 0.998 | 100% |
-| Edge residual (image only) | 0.61 (0.54–0.86) | 27% |
+| Edge residual (image only) | 0.544 (0.540–0.551) | 14% |
 
 | | 008 | 020 | 024 | 030 | 042 |
 |---|---|---|---|---|---|
-| % volume in Top-3 ROIs | 2.1 | 2.2 | 2.8 | 3.1 | 2.3 |
-| % true errors in Top-3 ROIs | 41 | 29 | 12 | 17 | 40 |
+| % volume in Top-3 ROIs | 2.9 | 2.7 | 2.8 | 3.1 | 3.0 |
+| % true errors in Top-3 ROIs | 43 | 33 | 13 | 18 | 33 |
 
 **How to read this**
 
 - **The near-perfect AUROC values are mostly consensus leakage, not a sign of an exceptionally good method.** The trivial ensemble-entropy baseline scores the same (0.998). Because every candidate is a degraded copy of the GT, the voxels where the selected candidate is wrong are exactly where the other candidates disagree with it. On real, independent predictions this would not hold. Present the belief-shift and heatmap numbers as an *upper bound under this dataset's construction*.
-- The **edge residual** is the honest image-only localisation signal. It is clearly better than chance on CryoET042 (0.86) but close to chance elsewhere (≈0.54). The reason: in noisy cryoET the boundary of a *good* candidate also crosses many low-contrast faces. The residual is a weak *per-voxel* signal, even though in aggregate (§5.3) it ranks candidates well.
-- **ROIs.** The three 64³ boxes cover about 2.5% of the volume yet contain 12–41% of all errors. That is a **5–19× concentration** of errors compared with inspecting random regions, which is the practical value for an expert with limited time.
+- The **edge residual** is the honest image-only localisation signal, and per voxel it is only slightly better than chance (0.54). In noisy cryoET the boundary of a *good* candidate also crosses many low-contrast faces. The residual is a weak *per-voxel* signal, even though in aggregate (§5.3) it ranks candidates well.
+- **ROIs.** The three disjoint 64³ boxes cover about 3% of the volume yet contain 13–43% of all errors. That is a **4–15× concentration** of errors compared with inspecting random regions, which is the practical value for an expert with limited time.
 - The "top-5%" capture is high partly because errors are sparse (0.1–1% of voxels). The zoomed panel of plot 11 (first 10% of volume) is the informative view.
 
 ### 10.3 Tomogram triage
 
-The queue (`triage_queue.csv`, plot 08) puts CryoET010, 018, 045, 040 and 009 first. CryoET010 is extreme on *both* components (high variance and high minimum energy). On the 5 GT tomograms, the risk score does **not** predict the best achievable Dice (Spearman −0.6, n = 5, p = 0.28). With this few points and such a narrow Dice range (0.878–0.900), the risk score is validated only qualitatively: it flags tomograms where the candidates disagree or all violate priors, which is the stated intent. Treat it as a *review-ordering heuristic*, not a calibrated quality predictor.
+The queue (`triage_queue.csv`, plot 08) puts CryoET040, 016, 010, 046 and 037 first. The 5 GT tomograms sit at positions 12, 24, 25, 26 and 35 of 47, i.e. none of them is flagged as high risk. That is consistent with their candidates all being reasonable (best Dice 0.878–0.900). On these 5, the risk score does **not** predict the best achievable Dice (Spearman 0.0, n = 5). With this few points and such a narrow Dice range, the risk score can only be validated qualitatively: it flags tomograms where the candidates disagree or all violate priors, which is the stated intent. Treat it as a *review-ordering heuristic*, not a calibrated quality predictor.
 
 ---
 
@@ -442,12 +455,13 @@ The queue (`triage_queue.csv`, plot 08) puts CryoET010, 018, 045, 040 and 009 fi
 
 | File | Content and how to use it |
 |---|---|
-| `submission_cryoet_rankings.csv` | **Organiser submission.** Single `file` column; rows grouped by tomogram, ordered best → worst by calibrated energy. |
-| `candidate_rankings.csv` | One row per candidate: raw potentials `phi_*`, diagnostics (`potts_mean`, `potts_eroded`, `potts_dilated`, `fragment_fraction`, `merged_fraction`, `sphericity_deficit`, `components`, `foreground_fraction`, …), `uncalibrated_energy`, `calibrated_energy`, `rank` (1 = best), and `dice`/`dice_rank` for GT tomograms. Use the diagnostics to explain *why* a candidate ranked low (e.g. high `fragment_fraction` means speckle; `potts_dilated < potts_mean` means the mask is too small). |
+| `submission_cryoet_rankings.csv` | **Organiser submission (GT-free).** Single `file` column; rows grouped by tomogram, ordered best → worst by CRF energy. |
+| `submission_cryoet_rankings_calibrated.csv` | Same format, ordered by the calibrated energy (weights fitted on all GT tomograms, §6.4). Written only when GT is present. For comparison, not the GT-free result. |
+| `candidate_rankings.csv` | One row per candidate: raw potentials `phi_*`, diagnostics (`potts_mean`, `potts_eroded`, `potts_dilated`, `fragment_fraction`, `merged_fraction`, `sphericity_deficit`, `components`, `foreground_fraction`, …), `energy`, `rank` (1 = best), `energy_calibrated`, `rank_calibrated`, and `dice`/`dice_rank` for GT tomograms. Use the diagnostics to explain *why* a candidate ranked low (e.g. high `fragment_fraction` means speckle; `potts_dilated < potts_mean` means the mask is too small). |
 | `triage_queue.csv` | One row per tomogram, sorted by `review_priority` (1 = review first): `risk_score`, its two components, the selected candidate, its heatmap 99th percentile, and the three ROIs as `z..–.. y..–.. x..–..` voxel ranges. |
 | `ablation_table.csv` | §10.1 table. |
 | `localization_metrics.csv` | Per GT tomogram × map: AUROC, capture at 5%, ROI capture and ROI volume fraction. |
-| `evaluation_summary.json` | Everything above plus per-fold LOTO weights and choices, the ROIs for every tomogram, and the full config used. |
+| `evaluation_summary.json` | Everything above plus how the GT was used (`ground_truth_usage`), the fixed weights, the ROIs for every tomogram, and the full config used. |
 | `error_maps/<id>_heatmap.mrc` | 3D heatmap $H$ (§7.3), float16, voxel size 15.84 Å. Open with the tomogram in IMOD/ChimeraX/napari. Bright regions are where to look. |
 | `previews/`, `cache/` | Small 2D previews for plotting and per-tomogram caches (safe to delete; they will be recomputed). |
 
@@ -455,19 +469,19 @@ The queue (`triage_queue.csv`, plot 08) puts CryoET010, 018, 045, 040 and 009 fi
 
 | Figure | What it shows | How to read it |
 |---|---|---|
-| **01** ablation ranking metrics | §10.1 table as bars | Longer bars are better (except regret). Compare against the grey random row. |
-| **02** energy vs Dice per term | Scatter per term (rows) × GT tomogram (columns); ring = true best candidate | A good term shows a falling cloud (low energy, high Dice) with the ring at the far left. ρ in the corner. The bottom row uses the final in-sample weights. |
-| **03** term rank-correlation heatmap | Spearman ρ of each term per tomogram, plus mean | Red = term agrees with Dice, blue = term inverted. Shows which terms are reliable and where: edge is weak on 042 (0.19), physics on 024 (0.00), and every term is weak on 024. The `E (calibrated)` row uses the final weights fitted on all 5 tomograms (in-sample, mean 0.64); the honest held-out value is 0.60 (§10.1). |
-| **04** LOTO weights | Learned $w_t$ for each held-out fold and the final fit | Similar bars across folds mean stable calibration. Physics at 0 means it is redundant given consensus. |
+| **01** ablation ranking metrics | §10.1 table as bars | Longer bars are better (except regret). Compare against the grey random row. The hatched bar is the GT-fitted CRF-QA (calibrated). |
+| **02** energy vs Dice per term | Scatter per term (rows) × GT tomogram (columns); ring = true best candidate | A good term shows a falling cloud (low energy, high Dice) with the ring at the far left. ρ in the corner. The bottom row is the full CRF-QA energy. |
+| **03** term rank-correlation heatmap | Spearman ρ of each term per tomogram, plus mean | Red = term agrees with Dice, blue = term inverted. Shows which terms are reliable and where; every term is weak on 024. |
+| **04** calibrated weights | Weights of CRF-QA (calibrated) per leave-one-out fold (pale) and fitted on all GT (outlined); boxplots when there are many folds | Similar bars across folds mean the calibration is stable. Compare with the dotted ¼ line, the fixed CRF-QA weight. A weight at 0 means that term adds nothing once the others are present. |
 | **05** selected-candidate Dice | Grey dots = all 8 candidates' Dice; markers = candidate chosen by each method | A marker on the top dot is a perfect choice. Distance below the top dot is the regret. |
 | **06** energy breakdown | Stacked contributions $w_t z_{k,t}$ per candidate, rank #1 on top; tick = total | Bars left of 0 are terms that *favour* the candidate. Shows *why* a candidate won or lost. |
-| **07** all-tomograms energy matrix | Calibrated energy for every candidate (★ = selected) | Blue = better than the tomogram's median candidate. Rows with one strongly blue and one strongly red cell are easy decisions; uniform rows are uncertain. |
+| **07** all-tomograms energy matrix | CRF energy for every candidate (★ = selected) | Blue = better than the tomogram's median candidate. Rows with one strongly blue and one strongly red cell are easy decisions; uniform rows are uncertain. |
 | **08** triage queue | Risk per tomogram (red = has GT) and its two components | Top-right in the scatter means disagreement *and* systematic failure, so review first. |
 | **09** risk vs GT | Risk against 1 − best Dice and against regret | Qualitative check only (n = 5); see §10.3. |
 | **10** localisation ROC | ROC per GT tomogram and mean; AUROC in the legend | Further top-left is better; the diagonal is chance. Note that the entropy baseline (dashed) ≈ heatmap, i.e. leakage (§10.2). |
 | **11** triage efficiency | % of errors captured vs % of volume inspected | Steeper is better; the diagonal is random inspection. The right panel zooms into the first 10%. |
-| **12** localisation summary | AUROC, top-5% capture, ROI coverage vs capture per tomogram | In the ROI panel, a blue bar much taller than the grey bar means the ROIs concentrate errors. |
-| **13** error overlays | Tomogram slice; selected mask (blue contour); true FP (orange) / FN (blue); edge residual; belief shift; heatmap + ROIs | On GT tomograms: the hot areas should coincide with the orange/blue error pixels. On unannotated high-risk tomograms the third panel shows ensemble agreement instead of GT. Solid ROI box = ROI intersects this slice. |
+| **12** localisation summary | AUROC, top-5% capture, ROI coverage vs capture per tomogram (boxplots when there are more than 8 GT volumes) | In the ROI panel, a blue bar much taller than the grey bar means the ROIs concentrate errors. |
+| **13** error overlays | Tomogram slice; selected mask (blue contour); true FP (orange) / FN (blue); edge residual; belief shift; heatmap + ROIs | On GT tomograms: the hot areas should coincide with the orange/blue error pixels. On unannotated high-risk tomograms the third panel shows where the other candidates disagree with the selection instead of GT. Solid ROI box = ROI intersects this slice. |
 | **14** heatmap MIP gallery | Max projection of the heatmap for the 12 highest-risk tomograms, with ROIs | A quick overview of where problems cluster in each volume. |
 | **15** feature space | Correlation between potentials; consensus vs image-only energy | Low correlation between terms means complementary information. Right: GT candidates coloured by Dice; good candidates sit bottom-left. |
 | **16** dashboard screenshot | Static render of the interactive viewer | See §13. |
@@ -492,24 +506,24 @@ The queue (`triage_queue.csv`, plot 08) puts CryoET010, 018, 045, 040 and 009 fi
 
 ## 12. Limitations and next steps
 
-- **Tiny calibration set.** Five GT tomograms give wide confidence intervals. The weights are only 4 numbers, which limits overfitting, but model selection among variants (e.g. $c = 2$ in §4, the local-optimality edge form) was guided by the same 5 tomograms. Expect some optimism in the image-only numbers.
+- **Tiny validation set.** Five GT tomograms give wide confidence intervals. No parameter is fitted to them any more, but the *design* of the potentials (e.g. the local-optimality edge form) was developed while looking at this dataset, so a small optimism cannot be excluded.
 - **Consensus leakage.** Any consensus-based term or map benefits from the dataset's construction (degraded copies of one GT). For real deployment with independent models, rely on the image-only CRF and expect lower consensus performance.
 - **GT itself is imperfect.** It was produced by deep learning plus sphericity/size filtering. Some true vesicles are missing and partial vesicles were removed, so a candidate can be "wrong" for agreeing with the image.
 - **Edge residual is weak per voxel.** Better per-voxel image evidence (e.g. learned membrane-likelihood or a ridge/Hessian filter for the dark membrane) could replace the gradient-magnitude affinity.
 - **Risk score is unvalidated quantitatively.** It needs more annotated tomograms.
-- **Generalisation.** The same energy applies to 2D (FIB-SEM) and other 3D data (placenta) by swapping $\varphi_{\text{phys}}$ and the anisotropy settings, as foreseen in the plan; this has not been done yet.
+- **Generalisation.** The same energy has been applied to 2D multi-class FIB-SEM and to 3D placenta sCT by swapping $\varphi_{\text{phys}}$ and the anisotropy settings; see [CRFQA_Datasets.md](CRFQA_Datasets.md).
 
 ---
 
 ## 13. Reproduction and code map
 
 ```bash
-uv run python main.py --cryoet-qa --workers 3       # full pipeline + figures → results/cryoet_crfqa
-uv run python main.py --cryoet-qa --limit 2         # smoke run
+uv run python main.py --crfqa --config configs/cryoet_vesicles.toml --workers 3   # → results/cryoet_crfqa
+uv run python main.py --crfqa --limit 2             # smoke run (CryoET is the default config)
 uv run python scripts/analyze_cryoet_data.py        # data analysis → results/cryoet_data_analysis
 uv run python -m src.crfqa.plots results/cryoet_crfqa   # redraw figures only
-uv run python app/dashboard.py                      # interactive triage viewer
-uv run python -m unittest tests.test_cryoet_qa      # 11 tests
+uv run streamlit run app/dashboard.py               # interactive triage viewer
+uv run python -m unittest tests.test_cryoet_qa      # 14 tests
 ```
 
 **Dashboard controls.** Click a tomogram in the queue; use the slider or ↑/↓ for $z$, `n`/`p` for the next/previous tomogram, and `1`/`2`/`3` or the buttons to jump to an ROI. The checkboxes toggle heatmap, prediction contour and GT contour. The right panel shows the energy breakdown.
@@ -520,7 +534,9 @@ uv run python -m unittest tests.test_cryoet_qa      # 11 tests
 | [loaders.py](../src/crfqa/loaders.py) | Discovery, TIFF/MRC I/O, clip + z-score, MAD noise, MRC export | Phase 1 |
 | [crf_energy.py](../src/crfqa/crf_energy.py) | Contrast model, φcons, φapp, φedge, φphys | §1, §2, Phase 1–2 |
 | [spatial.py](../src/crfqa/spatial.py) | Edge residual, mean-field belief shift, heatmap, entropy baseline | §3, Phase 2 |
-| [ranker.py](../src/crfqa/ranker.py) | Within-tomogram standardisation, pairwise calibration, LOTO ablation | Phase 3 |
+| [ranker.py](../src/crfqa/ranker.py) | Within-tomogram standardisation, fixed-weight energies, term-subset ablation, calibrated comparison (pairwise ranking fit, leave-one-volume-out) | Phase 3 |
+| [validation.py](../src/crfqa/validation.py) | The only module that reads GT: Dice, localisation metrics, ROI capture | §5 |
+| [datasets.py](../src/crfqa/datasets.py) | Per-dataset discovery, Zenodo remote-zip fetching, GT paths for validation | — |
 | [triage.py](../src/crfqa/triage.py) | Risk score, integral-image Top-K ROIs, ROI capture | §3, Phase 3 |
 | [metrics.py](../src/crfqa/metrics.py) | ρ, τ, Top-1, regret, NDCG, AUROC, triage curves | §5 |
 | [plots.py](../src/crfqa/plots.py), [plot_style.py](../src/crfqa/plot_style.py) | All result figures | Phase 4 |

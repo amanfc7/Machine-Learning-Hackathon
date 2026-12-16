@@ -1,0 +1,41 @@
+# CRF-QA configuration for the Human Placenta synchrotron-CT dataset (Zenodo 24831145).
+# 20 tomograms of 512^3 voxels at 0.81 um (no binning), binary tissue labels, up to 10 predictions each.
+# No parameter here was tuned on the sample ground truth.
+
+[data]
+dataset = "placenta"
+root = "data/Placenta_Synchrotron_CT"
+voxel_size_angstrom = 8100.0               # 0.81 um
+record_id = "24831145"
+remote_zip = "dataset.zip"
+remote_members = "(image|segmentations|sample_groundtruth)/"
+classes = [1]                              # tissue
+
+[preprocess]
+clip_percentiles = [1.0, 99.0]
+smoothing_sigma_zyx = [1.0, 1.0, 1.0]      # isotropic X-ray CT: no missing wedge
+slab_depth = 128                           # stream 512^3 volumes in 4 slabs (bounded memory)
+
+[energy]
+axis_weights_zyx = [1.0, 1.0, 1.0]         # isotropic pairwise term
+term_weights = [0.25, 0.25, 0.25, 0.25]    # fixed, not learned
+edge_sigma_scale = 1.0
+core_agreement = 0.8
+gmm_components = 2
+boundary_moves = "3d"                      # isotropic data: test boundary moves in all directions
+physics = "tissue"                         # Swiss-cheese topology prior (islands + enclosed cavities)
+small_component_voxels = 64                # 64 voxels ~ (3.2 um)^3: below any real tissue/vessel structure
+
+[spatial]
+mean_field_updates = 5
+mean_field_sigma_zyx = [1.5, 1.5, 1.5]
+mean_field_strength = 2.0
+edge_weight = 0.5
+export_downsample = 2                      # heatmaps exported at 2x2x2 block mean (256^3 per volume)
+validation_stride = 2                      # localisation metrics on every 2nd voxel per axis
+
+[triage]
+risk_lambda = 1.0
+roi_window_zyx = [64, 64, 64]
+roi_count = 3
+roi_downsample = 4

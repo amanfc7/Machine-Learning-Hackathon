@@ -95,3 +95,27 @@ def spatial_error_maps(
         "marginal": marginal,
         "disagreement": disagreement,
     }
+
+
+def spatial_label_maps(
+    image: np.ndarray,
+    labels: np.ndarray,
+    selected: int,
+    classes: list[int],
+    energy: EnergyConfig,
+    preprocess,
+    config: SpatialConfig,
+) -> dict[str, np.ndarray]:
+    """Multi-class maps: per-class binary maps combined by voxel-wise maximum."""
+    from .crf_energy import prediction_reliability
+
+    contrast = ContrastModel.build(image, preprocess, energy)
+    combined: dict[str, np.ndarray] = {}
+    for value in classes:
+        predictions = labels == value
+        weights = prediction_reliability(predictions)
+        maps = spatial_error_maps(contrast, predictions, weights, selected, energy, config)
+        for name, array in maps.items():
+            combined[name] = array if name not in combined else np.maximum(combined[name], array)
+        del maps, predictions
+    return combined

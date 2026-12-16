@@ -86,9 +86,9 @@ def propose_rois(
             "end_zyx": end,
             "mean_error": float(scores.flat[flat]),
         })
-        # Suppress windows overlapping the selection by more than 50% in every axis.
-        lo = [max(0, c - w // 2) for c, w in zip(corner, window_coarse)]
-        hi = [c + w // 2 + 1 for c, w in zip(corner, window_coarse)]
+        # Suppress every window that would overlap the selected one (ROIs are disjoint).
+        lo = [max(0, c - w + 1) for c, w in zip(corner, window_coarse)]
+        hi = [c + w for c, w in zip(corner, window_coarse)]
         scores[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]] = -np.inf
     return proposals
 
