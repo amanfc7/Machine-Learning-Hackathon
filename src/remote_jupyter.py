@@ -2,7 +2,8 @@
 """
 Run code on a remote Jupyter server through its REST + websocket API.
 
-Credentials are read from .jupyter_remote (git-ignored):
+Credentials are read from .jupyter_remote (in the repo, no token) and, if present,
+.jupyter_remote.local (git-ignored), whose values override it. Put your token there:
     JUPYTER_URL=https://server/.../      JUPYTER_TOKEN=...
 The token is only ever sent in the Authorization header and is never printed.
 One kernel is started on first use and reused (its id is kept in
@@ -31,19 +32,24 @@ import requests
 import websocket
 
 REPO = Path(__file__).resolve().parent.parent
-CRED, STATE = REPO / ".jupyter_remote", REPO / ".jupyter_remote_state"
+CRED, LOCAL, STATE = REPO / ".jupyter_remote", REPO / ".jupyter_remote.local", REPO / ".jupyter_remote_state"
 
 
 def load_cfg():
     cfg = {}
-    for line in CRED.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            cfg[k.strip()] = v.strip().strip('"').strip("'")
+    for path in (CRED, LOCAL):          # .local overrides the shared file
+        if not path.exists():
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                v = v.strip().strip('"').strip("'")
+                if v:
+                    cfg[k.strip()] = v
     url, tok = cfg.get("JUPYTER_URL", ""), cfg.get("JUPYTER_TOKEN", "")
     if not url or not tok:
-        sys.exit("JUPYTER_URL and JUPYTER_TOKEN must be set in .jupyter_remote")
+        sys.exit("JUPYTER_URL and JUPYTER_TOKEN must be set (token in .jupyter_remote.local)")
     if "?" in url:          # strip any query (e.g. ?token=...) pasted with the URL
         url = url.split("?", 1)[0]
     if url.rstrip("/").endswith(("/lab", "/tree")):

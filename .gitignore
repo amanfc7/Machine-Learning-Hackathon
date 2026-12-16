@@ -16,3 +16,4 @@ results/*
 !results/.gitkeep
 
 .jupyter_remote_state
+.jupyter_remote.local

@@ -1,0 +1,9 @@
+# Remote Jupyter server used for GPU training. This file is git-ignored: never commit or share it.
+# Paste the values after the "=" (no quotes, no spaces around "=").
+#
+# JUPYTER_URL: the server's base URL, including any path prefix, ending with "/".
+#   Examples: https://gpu.example.org:8888/   or   https://hub.example.org/user/<your-name>/
+# JUPYTER_TOKEN: the access token (the part after "?token=" in the server link,
+#   or an API token created in JupyterHub under "Token").
+JUPYTER_URL=https://hub.jaas.datalab.tuwien.ac.at/user/e12024024@student.tuwien.ac.at/hackathon-2026-12
+JUPYTER_TOKEN=
