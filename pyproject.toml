@@ -1,0 +1,16 @@
+[project]
+name = "machine-learning-hackathon"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "mrcfile>=1.5.4",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "pillow>=13.0.0",
+    "remotezip>=0.12.6",
+    "requests>=2.34.2",
+    "scipy>=1.16.3",
+    "tifffile>=2026.12.12",
+    "tqdm>=4.70.2",
+]

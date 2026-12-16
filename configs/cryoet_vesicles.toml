@@ -1,0 +1,36 @@
+# CRF-QA configuration for the Synaptic Vesicles CryoET dataset.
+# Voxel size: 15.84 A (bin 8). Vesicles are ~40-50 nm, i.e. ~25-32 voxels across.
+
+[data]
+root = "data/CryoET_Synaptic_Vesicle"
+voxel_size_angstrom = 15.84
+
+[preprocess]
+clip_percentiles = [1.0, 99.0]
+smoothing_sigma_zyx = [0.5, 1.0, 1.0]     # anisotropic: missing wedge elongates z
+
+[energy]
+# Pairwise axis weights (z, y, x). z is down-weighted for missing-wedge elongation.
+axis_weights_zyx = [0.5, 1.0, 1.0]
+# Fixed (not learned) weights of [consensus, appearance, edge, physics] in E = sum w_t z_t.
+term_weights = [0.25, 0.25, 0.25, 0.25]
+edge_sigma_scale = 1.0                     # Potts sigma = scale * robust (median) gradient noise (plan default, not tuned)
+core_agreement = 0.8                       # GMM fit only on >80% / <20% consensus voxels
+gmm_components = 2
+# Physics prior (component morphology)
+fragment_max_voxels = 20                   # components smaller than this are noise fragments
+merged_min_voxels = 16000                  # > one 50 nm vesicle -> merged blobs
+sphericity_min_voxels = 200                # sphericity evaluated on vesicle-sized components
+sphericity_floor = 0.55
+
+[spatial]
+mean_field_updates = 5
+mean_field_sigma_zyx = [0.5, 1.5, 1.5]
+mean_field_strength = 2.0
+edge_weight = 0.5                          # heatmap = w*edge residual + (1-w)*belief shift
+
+[triage]
+risk_lambda = 1.0
+roi_window_zyx = [64, 64, 64]
+roi_count = 3
+roi_downsample = 4
