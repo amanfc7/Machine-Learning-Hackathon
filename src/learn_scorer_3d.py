@@ -15,9 +15,12 @@ where the ground truth would rank.
 
 Usage:
     python src/learn_scorer_3d.py results/features3d_cryoet.csv [results/features3d_placenta.csv ...]
+    # also rank every volume (feature tables from features_3d.py --all), writing submission CSVs:
+    python src/learn_scorer_3d.py results/features3d_cryoet_all.csv results/features3d_placenta_all.csv --predict-all
 """
-import sys
+import argparse
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -35,7 +38,7 @@ def load(paths):
     dfs = []
     for p in paths:
         d = pd.read_csv(p)
-        d["dataset"] = p.split("features3d_")[-1].replace(".csv", "")
+        d["dataset"] = p.replace("\\", "/").split("features3d_")[-1].replace(".csv", "").replace("_all", "")
         dfs.append(d)
     df = pd.concat(dfs, ignore_index=True)
     base = [c for c in df.columns if c not in ID_COLS]
@@ -85,9 +88,42 @@ def lovo(df, feats, model_fn, label):
     return r, gt_ranks
 
 
+def predict_all(df, feats, model_fn, out_dir):
+    """Fit on all GT volumes (pooled), score every prediction, write rankings."""
+    train_df = df[~df.is_gt & df.target.notna()]
+    model = model_fn().fit(train_df[feats].values, train_df["target"].values)
+    pr = df[~df.is_gt].copy()
+    pr["score"] = model.predict(pr[feats].values)
+    pr["rank_in_volume"] = pr.groupby("volume")["score"].rank(ascending=False, method="first").astype(int)
+    pr = pr.sort_values(["dataset", "volume", "rank_in_volume"])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for ds, d in pr.groupby("dataset"):
+        d[["label"]].rename(columns={"label": "file"}).to_csv(out_dir / f"submission_{ds}_rankings.csv", index=False)
+        d[["volume", "label", "rank_in_volume", "score", "true_dice"]].to_csv(out_dir / f"scores_{ds}.csv", index=False)
+        n_vol = d.volume.nunique()
+        print(f"  {ds}: {n_vol} volumes, {len(d)} predictions -> {out_dir / f'submission_{ds}_rankings.csv'}")
+        # sanity check on GT volumes (in-sample, so optimistic)
+        g = d[d.true_dice.notna()]
+        if len(g):
+            rho = np.mean([spearmanr(v.score, v.true_dice)[0] for _, v in g.groupby("volume")])
+            print(f"     in-sample Spearman on its {g.volume.nunique()} GT volumes: {rho:.3f} (optimistic: trained on them)")
+    return pr
+
+
 def main():
-    paths = sys.argv[1:] or ["results/features3d_cryoet.csv"]
-    df, base = load(paths)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("paths", nargs="*", default=["results/features3d_cryoet.csv"])
+    ap.add_argument("--predict-all", action="store_true",
+                    help="after evaluating, fit on all GT volumes and rank every volume")
+    ap.add_argument("--model", default="gboost", choices=["gboost", "ridge"])
+    ap.add_argument("--features", default="label-only",
+                    choices=["label-only raw (no other predictions used)", "label-only", "label-only+agreement"])
+    ap.add_argument("--out", default="results/rankings_3d")
+    args = ap.parse_args()
+    df_all, base = load(args.paths)
+    gt_vols = df_all.loc[df_all.true_dice.notna(), "volume"].unique()
+    df = df_all[df_all.volume.isin(gt_vols)].copy()   # evaluation only where ground truth exists
+    print(f"{df_all.volume.nunique()} volumes loaded, {len(gt_vols)} with ground truth used for evaluation\n")
     feature_table(df, base)
 
     no_agree = [c for c in base if c != "agreement"]
@@ -132,6 +168,10 @@ def main():
     imp = pd.Series(m.feature_importances_, index=sets["label-only"]).sort_values(ascending=False)
     print("\nTop feature importances (gradient boosting, label-only, all GT volumes):")
     print(imp.head(10).round(3).to_string())
+
+    if args.predict_all:
+        print(f"\n== Ranking every volume: {args.model} / {args.features}, trained on all {len(gt_vols)} GT volumes")
+        predict_all(df_all, sets[args.features], models[args.model], Path(args.out))
 
 
 if __name__ == "__main__":
