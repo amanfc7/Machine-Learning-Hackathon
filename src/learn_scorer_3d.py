@@ -34,13 +34,18 @@ warnings.filterwarnings("ignore")
 ID_COLS = {"dataset", "volume", "label", "is_gt", "true_dice", "target"}
 
 
-def load(paths):
+def load(paths, extra=None):
     dfs = []
     for p in paths:
         d = pd.read_csv(p)
         d["dataset"] = p.replace("\\", "/").split("features3d_")[-1].replace(".csv", "").replace("_all", "")
         dfs.append(d)
     df = pd.concat(dfs, ignore_index=True)
+    if extra:  # error-model scores (error_model.py scores_*.csv), matched by file name
+        e = pd.read_csv(extra)
+        gt_names = df[df.is_gt].set_index("volume")["label"]
+        e["label"] = [gt_names.get(v, c) if c == "GROUND_TRUTH" else c for v, c in zip(e.volume, e.candidate)]
+        df = df.merge(e[["label", "est_dice"]].rename(columns={"est_dice": "err_est_dice"}), on="label", how="left")
     base = [c for c in df.columns if c not in ID_COLS]
     for c in base:  # relative to the volume's predictions (no GT involved)
         med = df[~df.is_gt].groupby("volume")[c].median()
@@ -119,19 +124,29 @@ def main():
     ap.add_argument("--features", default="label-only",
                     choices=["label-only raw (no other predictions used)", "label-only", "label-only+agreement"])
     ap.add_argument("--out", default="results/rankings_3d")
+    ap.add_argument("--extra", default=None, help="error-model scores CSV to add as a feature (err_est_dice)")
     args = ap.parse_args()
-    df_all, base = load(args.paths)
+    df_all, base = load(args.paths, args.extra)
     gt_vols = df_all.loc[df_all.true_dice.notna(), "volume"].unique()
+    if args.extra:  # evaluate only where the error-model score exists
+        gt_vols = [v for v in gt_vols if df_all.loc[df_all.volume == v, "err_est_dice"].notna().all()]
     df = df_all[df_all.volume.isin(gt_vols)].copy()   # evaluation only where ground truth exists
     print(f"{df_all.volume.nunique()} volumes loaded, {len(gt_vols)} with ground truth used for evaluation\n")
     feature_table(df, base)
 
     no_agree = [c for c in base if c != "agreement"]
+    err = [c for c in base if c.startswith("err_")]
+    no_agree = [c for c in no_agree if c not in err]
+    lab = [c for c in base if c not in err]
     sets = {
         "label-only raw (no other predictions used)": no_agree,
         "label-only": no_agree + [f"rel_{c}" for c in no_agree],
-        "label-only+agreement": base + [f"rel_{c}" for c in base],
+        "label-only+agreement": lab + [f"rel_{c}" for c in lab],
     }
+    if err:
+        sets["error model + label-only raw (no other predictions used)"] = no_agree + err
+        sets["error model + label-only"] = sets["label-only"] + err + [f"rel_{c}" for c in err]
+        sets["error model + label-only+agreement"] = sets["label-only+agreement"] + err + [f"rel_{c}" for c in err]
     models = {
         "ridge": lambda: make_pipeline(StandardScaler(), Ridge(alpha=10.0)),
         "gboost": lambda: GradientBoostingRegressor(n_estimators=150, max_depth=2, learning_rate=0.05,
@@ -150,6 +165,11 @@ def main():
         summary.append({"scope": scope, "model": "agreement alone (no training)",
                         "spearman": np.nanmean([a[0] for a in ag]), "top1": np.mean([a[1] for a in ag]),
                         "regret": np.mean([a[2] for a in ag]), "GT_rank": ""})
+        if "err_est_dice" in d:
+            em = [rank_metrics(v[~v.is_gt]["err_est_dice"], v[~v.is_gt]["true_dice"]) for _, v in d.groupby("volume")]
+            summary.append({"scope": scope, "model": "error model alone (no training)",
+                            "spearman": np.nanmean([a[0] for a in em]), "top1": np.mean([a[1] for a in em]),
+                            "regret": np.mean([a[2] for a in em]), "GT_rank": ""})
         for sname, feats in sets.items():
             for mname, fn in models.items():
                 r, gtr = lovo(d, feats, fn, f"{mname} / {sname}")

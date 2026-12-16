@@ -17,6 +17,7 @@ Usage:
     python src/remote_jupyter.py pyfile script.py --args "..." --cwd hackathon --detach run.log
                                                        # same, as a background process on the server (survives disconnects)
     python src/remote_jupyter.py sh "nvidia-smi"      # run a shell command remotely
+    python src/remote_jupyter.py put local.py --cwd hackathon   # upload a text file (same name) to the server
     python src/remote_jupyter.py restart | stop       # restart / shut down our kernel
 Options: --timeout SECONDS (default 600)
 """
@@ -123,7 +124,7 @@ class Remote:
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=["ping", "py", "pyfile", "sh", "restart", "stop"])
+    p.add_argument("cmd", choices=["ping", "py", "pyfile", "put", "sh", "restart", "stop"])
     p.add_argument("arg", nargs="?", default="")
     p.add_argument("--timeout", type=int, default=600)
     p.add_argument("--args", default="", help="command-line arguments for pyfile")
@@ -150,7 +151,12 @@ def main():
         STATE.unlink(missing_ok=True)
         print("kernel stopped" if kid else "no kernel of ours running")
         return
-    if a.cmd == "py":
+    if a.cmd == "put":
+        src = Path(a.arg).read_text(encoding="utf-8")
+        cd = (f"import os; os.makedirs(os.path.expanduser({('~/' + a.cwd)!r}), exist_ok=True); "
+              f"os.chdir(os.path.expanduser({('~/' + a.cwd)!r}))\n") if a.cwd else ""
+        code = cd + f"open({Path(a.arg).name!r}, 'w').write({src!r}); import os; print('uploaded', os.path.abspath({Path(a.arg).name!r}))"
+    elif a.cmd == "py":
         code = a.arg
     elif a.cmd == "pyfile":
         src = Path(a.arg).read_text(encoding="utf-8")

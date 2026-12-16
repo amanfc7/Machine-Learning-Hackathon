@@ -180,6 +180,10 @@ def main():
     p.add_argument("--threads", type=int, default=0, help="torch CPU threads (0 = default)")
     p.add_argument("--device", default="auto", help="cuda, cpu or auto")
     p.add_argument("--out", default="results/error_model", help="output root")
+    p.add_argument("--eval-only", action="store_true", help="load the saved model of each fold instead of training")
+    p.add_argument("--blank-image", action="store_true",
+                   help="ablation: replace the image channels by zeros (mean grey) at inference, keep the label")
+    p.add_argument("--tag", default="", help="suffix for output files, e.g. _blank")
     a = p.parse_args()
     if a.threads:
         torch.set_num_threads(a.threads)
@@ -198,15 +202,20 @@ def main():
     rows, summary = [], []
     for fold, ho in enumerate(holdouts):
         print(f"\n== Fold {fold + 1}/{len(holdouts)}: hold out {ho}, train on {[v for v in gt_vols if v != ho]}", flush=True)
-        model = train([data[v] for v in gt_vols if v != ho], a, seed=fold, dev=dev)
-        torch.save(model.state_dict(), out_dir / f"unet_holdout_{ho}.pt")
+        if a.eval_only:
+            model = UNet(base=a.base).to(dev)
+            model.load_state_dict(torch.load(out_dir / f"unet_holdout_{ho}.pt", map_location=dev))
+        else:
+            model = train([data[v] for v in gt_vols if v != ho], a, seed=fold, dev=dev)
+            torch.save(model.state_dict(), out_dir / f"unet_holdout_{ho}.pt")
 
         v = data[ho]
+        img_in = np.zeros_like(v["img"]) if a.blank_image else v["img"]
         cands = dict(v["preds"])
         cands["GROUND_TRUTH"] = v["gt"]
         aucs, scores = [], {}
         for name, lab in cands.items():
-            pm = predict_volume(model, v["img"], lab, dev, batch=16 if dev.type == "cuda" else 8).astype(np.float32)
+            pm = predict_volume(model, img_in, lab, dev, batch=16 if dev.type == "cuda" else 8).astype(np.float32)
             err = lab != v["gt"]
             n_lab = max(int(np.count_nonzero(lab)), 1)
             scores[name] = 1.0 - pm.sum() / (2.0 * n_lab)
@@ -217,7 +226,7 @@ def main():
                          "true_dice": 1.0 if name == "GROUND_TRUTH" else dice(lab, v["gt"]),
                          "pred_error_voxels": float(pm.sum()), "true_error_voxels": int(err.sum())})
             if name == list(cands)[0]:
-                np.save(out_dir / f"errormap_{ho}_{name.split('.')[0]}.npy", pm.astype(np.float16))
+                np.save(out_dir / f"errormap_{ho}_{name.split('.')[0]}{a.tag}.npy", pm.astype(np.float16))
         r = pd.DataFrame([x for x in rows if x["volume"] == ho])
         pr = r[r.candidate != "GROUND_TRUTH"]
         rho = spearmanr(pr.est_dice, pr.true_dice)[0]
@@ -230,7 +239,7 @@ def main():
         print(r.sort_values("true_dice", ascending=False)[["candidate", "true_dice", "est_dice"]].round(4).to_string(index=False))
         print("  ", {k: round(x, 3) if isinstance(x, float) else x for k, x in summary[-1].items()}, flush=True)
 
-    pd.DataFrame(rows).to_csv(out_dir / f"scores_{a.holdout}.csv", index=False)
+    pd.DataFrame(rows).to_csv(out_dir / f"scores_{a.holdout}{a.tag}.csv", index=False)
     s = pd.DataFrame(summary)
     print("\n== Summary (leave-one-volume-out)")
     print(s.round(3).to_string(index=False))
