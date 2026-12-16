@@ -4,7 +4,7 @@ Goal: rank the candidate segmentations of each image/volume by quality **without
 
 **How ground truth is used:** only to train and to check the methods, never at inference. A trained model scores new data from the image and the candidate labels alone. The organizers' Q&A explicitly allows this for FIB-SEM. For the 3D datasets we assume the same holds for the released sample ground truth; this still needs to be confirmed with the organizers. If not, the error model can be trained self-supervised on deliberately damaged predictions instead.
 
-All scripts are in `src/` and are run from the repo root with the project venv.
+All scripts are in `src/` and are run from the repo root with the project venv. For a detailed, stage-by-stage description of every script, see [pipeline.md](pipeline.md).
 
 ## 1. Data
 
