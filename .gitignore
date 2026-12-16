@@ -14,3 +14,7 @@ data/*
 !data/README.md
 results/*
 !results/.gitkeep
+
+# remote Jupyter server credentials (never commit)
+.jupyter_remote
+.jupyter_remote_state
