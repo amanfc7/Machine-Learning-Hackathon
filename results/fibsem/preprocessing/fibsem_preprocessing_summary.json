@@ -1,0 +1,15 @@
+{
+    "dataset": "FIB-SEM",
+    "expected_images": 169,
+    "processed_images": 169,
+    "failed_images": 0,
+    "image_dimensions": "2D",
+    "expected_dtype": "uint16",
+    "input_directory": "preprocessed_data/fibsem/normalized_images",
+    "ground_truth_used": false,
+    "key_csv_accessed": false,
+    "segmentation_masks_loaded": false,
+    "original_images_modified": false,
+    "preprocessing_note": "Existing percentile-normalized images were validated. No additional normalization or image modification was applied.",
+    "csv_report": "results/fibsem/preprocessing/fibsem_image_manifest.csv"
+}

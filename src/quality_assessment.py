@@ -35,6 +35,7 @@ DATASETS = {
         "prediction_dir": PREPROCESSED_ROOT / "cryoet" / "predictions",
         "assessment_csv": RESULTS_ROOT / "cryoet" / "unsupervised_assessment.csv",
         "configuration_json": RESULTS_ROOT / "cryoet" / "selected_configuration.json",
+        "hyperparameter_csv": RESULTS_ROOT / "cryoet" / "hyperparameter_experiments.csv",
         "model_file": RESULTS_ROOT / "cryoet" / "isolation_forest.joblib",
         "grid_shape": (4, 8, 8),
     },
@@ -43,6 +44,7 @@ DATASETS = {
         "prediction_dir": PREPROCESSED_ROOT / "placenta" / "predictions",
         "assessment_csv": RESULTS_ROOT / "placenta" / "unsupervised_assessment.csv",
         "configuration_json": RESULTS_ROOT / "placenta" / "selected_configuration.json",
+        "hyperparameter_csv": RESULTS_ROOT / "placenta" / "hyperparameter_experiments.csv",
         "model_file": RESULTS_ROOT / "placenta" / "isolation_forest.joblib",
         "grid_shape": (8, 8, 8),
     },
@@ -54,6 +56,24 @@ SPATIAL_WEIGHTS = {
     "foreground_occupancy_anomaly": 0.20,
     "component_density_anomaly": 0.20,
     "boundary_irregularity_anomaly": 0.20,
+}
+
+RANKING_METRIC_COLUMNS = {
+    "Spearman correlation": "mean_pairwise_spearman",
+    "Kendall's Tau": "mean_pairwise_kendall_tau",
+    "Top-3 Jaccard": "mean_pairwise_top3_jaccard",
+    "NDCG@3": "mean_pairwise_ndcg_at_3",
+    "Normalized rank displacement": (
+        "mean_pairwise_normalized_rank_displacement"
+    ),
+}
+
+SPATIAL_METRIC_COLUMNS = {
+    "Prediction disagreement": "prediction_disagreement",
+    "Boundary-gradient support": "boundary_gradient_support",
+    "Foreground occupancy": "foreground_occupancy",
+    "Component density": "component_density",
+    "Boundary irregularity": "boundary_irregularity",
 }
 
 
@@ -234,6 +254,91 @@ def load_model_configuration(dataset, config):
         "score_weights": score_weights,
         "feature_columns": feature_columns,
         "ground_truth_used": ground_truth_used,
+    }
+
+
+def load_selected_ranking_metrics(dataset, config):
+    """
+    Load the five stability metrics for the selected configuration.
+
+    These values are taken from the completed hyperparameter experiment.
+    They are not recalculated using TIFF images or segmentation masks.
+    """
+    configuration_path = config["configuration_json"]
+    hyperparameter_path = config["hyperparameter_csv"]
+
+    if not configuration_path.exists():
+        raise FileNotFoundError(
+            f"Selected configuration not found: {configuration_path}"
+        )
+
+    if not hyperparameter_path.exists():
+        raise FileNotFoundError(
+            f"Hyperparameter experiment results not found: "
+            f"{hyperparameter_path}"
+        )
+
+    with open(configuration_path, "r") as file:
+        selection_report = json.load(file)
+
+    selected_config_id = selection_report.get("selected_config_id")
+
+    if selected_config_id is None:
+        raise ValueError(
+            f"selected_config_id is missing from {configuration_path}"
+        )
+
+    experiments = pd.read_csv(hyperparameter_path)
+
+    required_columns = {
+        "config_id",
+        *RANKING_METRIC_COLUMNS.values(),
+    }
+
+    missing_columns = required_columns - set(experiments.columns)
+
+    if missing_columns:
+        raise ValueError(
+            f"Missing ranking stability columns for {dataset}: "
+            f"{sorted(missing_columns)}. "
+            "Make sure the updated unsupervised_model.py has finished "
+            "and regenerated the hyperparameter experiment CSV."
+        )
+
+    selected_rows = experiments[
+        experiments["config_id"].astype(str)
+        == str(selected_config_id)
+    ]
+
+    if len(selected_rows) != 1:
+        raise ValueError(
+            f"Expected exactly one selected configuration row for "
+            f"{dataset}, found {len(selected_rows)}. "
+            f"Selected config ID: {selected_config_id}"
+        )
+
+    selected_row = selected_rows.iloc[0]
+
+    ranking_metrics = {}
+
+    for metric_name, column_name in RANKING_METRIC_COLUMNS.items():
+        value = float(selected_row[column_name])
+
+        if not np.isfinite(value):
+            raise ValueError(
+                f"Non-finite value for {metric_name} in {dataset}"
+            )
+
+        ranking_metrics[metric_name] = value
+
+    print(f"\n{dataset.upper()} ranking stability metrics:")
+
+    for metric_name, value in ranking_metrics.items():
+        print(f"  {metric_name}: {value:.6f}")
+
+    return {
+        "selected_config_id": str(selected_config_id),
+        "metrics": ranking_metrics,
     }
 
 
@@ -965,6 +1070,11 @@ def assess_dataset(dataset, config):
         config,
     )
 
+    ranking_information = load_selected_ranking_metrics(
+        dataset,
+        config,
+    )
+
     assessment_csv = config["assessment_csv"]
 
     if not assessment_csv.exists():
@@ -1101,6 +1211,11 @@ def assess_dataset(dataset, config):
         index=False,
     )
 
+    mean_spatial_features = {
+        metric_name: float(region_dataframe[column_name].mean())
+        for metric_name, column_name in SPATIAL_METRIC_COLUMNS.items()
+    }
+
     summary = {
         "dataset": dataset,
         "prediction_count": int(len(prediction_dataframe)),
@@ -1118,6 +1233,14 @@ def assess_dataset(dataset, config):
         "saved_model_score_weights": (
             model_information["score_weights"]
         ),
+        "ranking_stability_metrics": {
+            "selected_config_id": (
+                ranking_information["selected_config_id"]
+            ),
+            **ranking_information["metrics"],
+        },
+        "mean_spatial_feature_values": mean_spatial_features,
+        "all_ten_metrics_reported": True,
         "spatial_metrics": [
             "prediction_disagreement",
             "boundary_gradient_risk",
@@ -1140,7 +1263,11 @@ def assess_dataset(dataset, config):
         "global_scores_preserved": True,
         "interpretation": (
             "Combined scores are provisional unsupervised review-risk "
-            "estimates, not verified segmentation accuracy."
+            "estimates, not verified segmentation accuracy. Ranking "
+            "stability metrics measure agreement between model "
+            "configurations, not segmentation accuracy. Spatial feature "
+            "means are descriptive measurements and are not directly "
+            "comparable across different imaging datasets."
         ),
         "prediction_results_csv": str(prediction_csv),
         "region_results_csv": str(region_csv),
@@ -1160,7 +1287,12 @@ def assess_dataset(dataset, config):
     print(f"Region results: {region_csv}")
     print(f"Summary: {summary_path}")
 
-    return prediction_dataframe, region_dataframe
+    return (
+        prediction_dataframe,
+        region_dataframe,
+        ranking_information,
+        mean_spatial_features,
+    )
 
 
 def main():
@@ -1173,18 +1305,23 @@ def main():
     print("\nReading existing unsupervised model results.")
     print("Loading selected model parameters from generated JSON files.")
     print("Verifying saved Isolation Forest model artifacts.")
+    print("Loading the five ranking stability metrics for each dataset.")
     print("No model retraining will be performed.")
     print("No ground-truth annotations will be loaded.")
     print("Original prediction masks will not be modified.")
 
     all_prediction_results = []
     all_region_results = []
+    all_ranking_metric_records = []
+    all_ten_metric_records = []
 
     for dataset, config in DATASETS.items():
-        prediction_results, region_results = assess_dataset(
-            dataset,
-            config,
-        )
+        (
+            prediction_results,
+            region_results,
+            ranking_information,
+            mean_spatial_features,
+        ) = assess_dataset(dataset, config)
 
         all_prediction_results.append(
             prediction_results
@@ -1193,6 +1330,31 @@ def main():
         all_region_results.append(
             region_results
         )
+
+        for metric_name, value in ranking_information["metrics"].items():
+            all_ranking_metric_records.append({
+                "dataset": dataset,
+                "selected_config_id": (
+                    ranking_information["selected_config_id"]
+                ),
+                "metric": metric_name,
+                "value": value,
+            })
+
+            all_ten_metric_records.append({
+                "dataset": dataset,
+                "metric_category": "ranking_stability",
+                "metric": metric_name,
+                "value": value,
+            })
+
+        for metric_name, value in mean_spatial_features.items():
+            all_ten_metric_records.append({
+                "dataset": dataset,
+                "metric_category": "spatial_feature_mean",
+                "metric": metric_name,
+                "value": value,
+            })
 
     combined_predictions = pd.concat(
         all_prediction_results,
@@ -1219,6 +1381,24 @@ def main():
         index=False,
     )
 
+    ranking_metrics_dataframe = pd.DataFrame(
+        all_ranking_metric_records
+    )
+
+    ranking_metrics_dataframe.to_csv(
+        OUTPUT_ROOT / "ranking_stability_metrics.csv",
+        index=False,
+    )
+
+    ten_metrics_dataframe = pd.DataFrame(
+        all_ten_metric_records
+    )
+
+    ten_metrics_dataframe.to_csv(
+        OUTPUT_ROOT / "ten_metrics_summary.csv",
+        index=False,
+    )
+
     print_section("FINAL PIPELINE SUMMARY")
 
     print(
@@ -1241,6 +1421,16 @@ def main():
         print(f"{dataset.upper()} predictions: {count}")
 
     print(f"Compute device: {DEVICE}")
+
+    print("\nRanking stability metrics:")
+    print(
+        OUTPUT_ROOT / "ranking_stability_metrics.csv"
+    )
+
+    print("\nTen-metric summary:")
+    print(
+        OUTPUT_ROOT / "ten_metrics_summary.csv"
+    )
 
     print(
         "\nGLOBAL AND SPATIAL QUALITY ASSESSMENT COMPLETED."

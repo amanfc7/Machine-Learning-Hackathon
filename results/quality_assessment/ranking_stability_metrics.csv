@@ -1,0 +1,11 @@
+dataset,selected_config_id,metric,value
+cryoet,trees500_samples0.5_features0.5_bootstrap1_seed21,Spearman correlation,0.9606322877575744
+cryoet,trees500_samples0.5_features0.5_bootstrap1_seed21,Kendall's Tau,0.9079293547470976
+cryoet,trees500_samples0.5_features0.5_bootstrap1_seed21,Top-3 Jaccard,0.9130473416596732
+cryoet,trees500_samples0.5_features0.5_bootstrap1_seed21,NDCG@3,0.9745118912552472
+cryoet,trees500_samples0.5_features0.5_bootstrap1_seed21,Normalized rank displacement,0.0442236898708773
+placenta,trees500_samples128_features0.75_bootstrap1_seed42,Spearman correlation,0.9769244212340792
+placenta,trees500_samples128_features0.75_bootstrap1_seed42,Kendall's Tau,0.935639749437828
+placenta,trees500_samples128_features0.75_bootstrap1_seed42,Top-3 Jaccard,0.9275766016713092
+placenta,trees500_samples128_features0.75_bootstrap1_seed42,NDCG@3,0.9888286368719956
+placenta,trees500_samples128_features0.75_bootstrap1_seed42,Normalized rank displacement,0.0312426493345712
