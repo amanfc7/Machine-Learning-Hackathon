@@ -1,0 +1,101 @@
+{
+    "dataset": "placenta",
+    "prediction_count": 200,
+    "sample_count": 20,
+    "region_count": 102400,
+    "grid_shape": [
+        8,
+        8,
+        8
+    ],
+    "selected_model_configuration": {
+        "n_estimators": 500,
+        "max_samples": 128,
+        "max_features": 0.75,
+        "bootstrap": true,
+        "random_state": 42,
+        "contamination": "auto",
+        "n_jobs": -1,
+        "verbose": 0,
+        "warm_start": false
+    },
+    "saved_model_parameter_verification": {
+        "n_estimators": {
+            "selected_configuration": 500,
+            "saved_model": 500,
+            "matches": true
+        },
+        "max_samples": {
+            "selected_configuration": 128,
+            "saved_model": 128,
+            "matches": true
+        },
+        "max_features": {
+            "selected_configuration": 0.75,
+            "saved_model": 0.75,
+            "matches": true
+        },
+        "bootstrap": {
+            "selected_configuration": true,
+            "saved_model": true,
+            "matches": true
+        },
+        "random_state": {
+            "selected_configuration": 42,
+            "saved_model": 42,
+            "matches": true
+        },
+        "contamination": {
+            "selected_configuration": "auto",
+            "saved_model": "auto",
+            "matches": true
+        },
+        "n_jobs": {
+            "selected_configuration": -1,
+            "saved_model": -1,
+            "matches": true
+        },
+        "verbose": {
+            "selected_configuration": 0,
+            "saved_model": 0,
+            "matches": true
+        },
+        "warm_start": {
+            "selected_configuration": false,
+            "saved_model": false,
+            "matches": true
+        }
+    },
+    "saved_model_score_weights": {
+        "isolation_forest": 0.5,
+        "robust_feature_anomaly": 0.3,
+        "prediction_disagreement": 0.2
+    },
+    "spatial_metrics": [
+        "prediction_disagreement",
+        "boundary_gradient_risk",
+        "foreground_occupancy_anomaly",
+        "component_density_anomaly",
+        "boundary_irregularity_anomaly"
+    ],
+    "spatial_weights": {
+        "prediction_disagreement": 0.2,
+        "boundary_gradient": 0.2,
+        "foreground_occupancy_anomaly": 0.2,
+        "component_density_anomaly": 0.2,
+        "boundary_irregularity_anomaly": 0.2
+    },
+    "global_weight": 0.5,
+    "spatial_weight": 0.5,
+    "compute_device": "cuda",
+    "gpu_used_for_gradient_calculation": true,
+    "ground_truth_used": false,
+    "reference_masks_loaded": false,
+    "quality_labels_used": false,
+    "prediction_masks_modified": false,
+    "global_model_retrained": false,
+    "global_scores_preserved": true,
+    "interpretation": "Combined scores are provisional unsupervised review-risk estimates, not verified segmentation accuracy.",
+    "prediction_results_csv": "/home/jovyan/Machine-Learning-Hackathon/results/quality_assessment/placenta/spatial_assessment.csv",
+    "region_results_csv": "/home/jovyan/Machine-Learning-Hackathon/results/quality_assessment/placenta/spatial_region_scores.csv"
+}

@@ -1,2 +1,0 @@
-filename,shape,dtype,minimum,maximum,mean,std
-data_preview.png,"(2160, 3838, 4)",uint8,0.0,255.0,162.5845465001544,99.62570537932305

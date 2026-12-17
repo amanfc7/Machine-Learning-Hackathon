@@ -1,0 +1,46 @@
+{
+    "dataset": "cryoet",
+    "experiment_count": 432,
+    "sample_count": 47,
+    "prediction_count": 376,
+    "baseline_config": {
+        "n_estimators": 300,
+        "max_samples": "auto",
+        "max_features": 1.0,
+        "bootstrap": false,
+        "random_state": 42
+    },
+    "selected_config": {
+        "n_estimators": 500,
+        "max_samples": 0.5,
+        "max_features": 0.5,
+        "bootstrap": true,
+        "random_state": 21,
+        "contamination": "auto",
+        "n_jobs": -1,
+        "verbose": 0,
+        "warm_start": false
+    },
+    "selected_config_id": "trees500_samples0.5_features0.5_bootstrap1_seed21",
+    "selection_method": "Highest mean pairwise within-tomogram Spearman ranking correlation, with top-three Jaccard agreement and baseline agreement as tie-breakers.",
+    "selected_config_metrics": {
+        "config_id": "trees500_samples0.5_features0.5_bootstrap1_seed21",
+        "n_estimators": 500,
+        "max_samples": "0.5",
+        "effective_max_samples": 188,
+        "max_features": 0.5,
+        "bootstrap": true,
+        "random_state": 21,
+        "mean_pairwise_spearman": 0.9606322877575743,
+        "mean_pairwise_top3_jaccard": 0.9131296177453061,
+        "mean_pairwise_top1_jaccard": 0.9187688206545885,
+        "baseline_spearman": 0.967071935157041,
+        "baseline_top3_jaccard": 0.9361702127659575,
+        "baseline_top1_jaccard": 0.8723404255319149,
+        "is_original_baseline": false
+    },
+    "ground_truth_used": false,
+    "reference_masks_loaded": false,
+    "quality_labels_used": false,
+    "interpretation_warning": "The selected configuration is the most central and stable among the tested configurations. This does not establish segmentation accuracy."
+}
