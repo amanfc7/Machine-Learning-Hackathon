@@ -802,7 +802,7 @@ These visualizations provide complementary views of the assessor's behaviour. Th
 
 **File:** `01_selected_model_ranking_stability.png`
 
-![Selected Model Ranking Stability](results/plots/01_selected_model_ranking_stability.png)
+![Selected Model Ranking Stability](../results/plots/01_selected_model_ranking_stability.png)
 
 This plot compares the ranking-stability results of the selected CryoET and placenta configurations.
 
@@ -833,7 +833,7 @@ It is important to remember that this measures agreement between configurations,
 
 **File:** `02_hyperparameter_stability_comparison.png`
 
-![Hyperparameter Stability Comparison](results/plots/02_hyperparameter_stability_comparison.png)
+![Hyperparameter Stability Comparison](../results/plots/02_hyperparameter_stability_comparison.png)
 
 This plot shows the distribution of each of the five ranking-stability metrics across all evaluated hyperparameter configurations.
 
@@ -857,7 +857,7 @@ This visualization supports the hyperparameter-selection procedure by showing th
 
 **File:** `03_global_review_risk_comparison.png`
 
-![Global Review-Risk Comparison](results/plots/03_global_review_risk_comparison.png)
+![Global Review-Risk Comparison](../results/plots/03_global_review_risk_comparison.png)
 
 This plot compares the distributions of combined global review-risk scores for CryoET and placenta.
 
@@ -886,7 +886,7 @@ This plot does not show the actual error rate or the number of incorrect segment
 
 **File:** `04_spatial_review_risk_heatmaps.png`
 
-![Spatial Review-Risk Heatmaps](results/plots/04_spatial_review_risk_heatmaps.png)
+![Spatial Review-Risk Heatmaps](../results/plots/04_spatial_review_risk_heatmaps.png)
 
 This plot displays spatial heatmaps for representative high-risk predictions from CryoET and placenta.
 
@@ -913,7 +913,7 @@ The spatial risk values are estimated indicators and have not been verified agai
 
 **File:** `05_spatial_feature_comparison.png`
 
-![Spatial Feature Comparison](results/plots/05_spatial_feature_comparison.png)
+![Spatial Feature Comparison](../results/plots/05_spatial_feature_comparison.png)
 
 This plot compares the five underlying spatial indicators for CryoET and placenta:
 
