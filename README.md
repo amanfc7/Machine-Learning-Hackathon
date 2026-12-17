@@ -1,4 +1,5 @@
 # Machine-Learning-Hackathon
+
 Repository for the Machine Learning for Microscopy Hackathon (2026)
 
 ## Project Overview
@@ -183,17 +184,75 @@ The following are mean raw feature values across assessed spatial regions. They 
 
 ## 4. Important Figures and Visualizations
 
-The most useful figures for presenting the project are:
+Five figures are generated from the completed hyperparameter experiments and spatial assessment results. They provide a visual summary of model stability, spatial characteristics, prediction risk, and expert-review priorities.
 
-| Figure | What it should demonstrate | Source data |
-|---|---|---|
-| 1. Hyperparameter ranking stability | Spearman and Top-3 Jaccard agreement across configurations | `results/unsupervised_model/cryoet/hyperparameter_experiments.csv` and placenta equivalent |
-| 2. Spatial feature comparison | Comparison of the five spatial indicators between datasets | `results/quality_assessment/all_spatial_assessments.csv` |
-| 3. Prediction review-risk distribution | Distribution of combined review-risk scores | `results/quality_assessment/all_spatial_assessments.csv` |
-| 4. Spatial risk heatmap | High-risk and low-risk regions within representative predictions | `results/quality_assessment/cryoet/spatial_region_scores.csv` and placenta equivalent |
-| 5. Prediction ranking comparison | Review-priority rankings of predictions within representative tomograms | `results/quality_assessment/all_spatial_assessments.csv` |
+All figures are saved as high-resolution PNG files in `results/plots/`.
 
-The regional score files and saved `.npz` spatial maps provide the underlying data for these visualizations. These five are the recommended presentation figures; they should be exported as image files before being embedded in the README.
+### Figure 1 – Hyperparameter Ranking Stability
+
+![Hyperparameter Ranking Stability](results/plots/01_ranking_stability.png)
+
+Compares the selected configurations using three currently available ranking agreement metrics:
+
+- Spearman correlation.
+- Top-3 Jaccard.
+- Top-1 Jaccard.
+
+Higher values indicate greater agreement between model configurations. The figure helps demonstrate the stability of prediction rankings across different hyperparameter settings.
+
+### Figure 2 – Spatial Feature Comparison
+
+![Spatial Feature Comparison](results/plots/02_spatial_feature_comparison.png)
+
+Compares the five extracted spatial indicators between CryoET and placenta:
+
+- Prediction disagreement.
+- Boundary-gradient support.
+- Foreground occupancy.
+- Component density.
+- Boundary irregularity.
+
+Separate axes are used for each dataset because the raw feature values have different numerical scales. These are feature summaries rather than final quality scores.
+
+### Figure 3 – Distribution of Estimated Review Risk
+
+![Review Risk Distribution](results/plots/03_review_risk_distribution.png)
+
+Shows the distribution of combined review-risk scores across all assessed predictions.
+
+This visualization illustrates how predictions are distributed across the estimated review-risk range and helps identify datasets with wider variation in review priorities.
+
+Higher values indicate greater estimated review risk.
+
+### Figure 4 – Spatial Review-Risk Heatmaps
+
+![Spatial Review Risk Heatmaps](results/plots/04_spatial_risk_heatmaps.png)
+
+Displays representative spatial risk maps for CryoET and placenta.
+
+The figure selects a prediction with high mean regional risk and displays its highest-risk spatial slice.
+
+- Darker and brighter regions represent different levels of estimated spatial review risk according to the color scale.
+- Higher-risk regions can be prioritized for expert inspection.
+- Each displayed map is a 2D slice from a spatially assessed volume, not the complete 3D tomogram.
+
+### Figure 5 – Prediction Review-Priority Rankings
+
+![Prediction Review Priority Rankings](results/plots/05_prediction_review_rankings.png)
+
+Shows the relationship between combined review-risk scores and within-tomogram review-priority ranks for representative CryoET and placenta samples.
+
+This demonstrates how predictions are ordered for expert review within individual tomograms rather than relying only on a global ranking across datasets.
+
+### Generating the figures
+
+The figures are generated using:
+
+```bash
+python src/generate_plots.py
+```
+
+The script reads existing CSV results and does not retrain models or modify assessment outputs.
 
 ---
 
@@ -253,6 +312,24 @@ results/quality_assessment/
 
 Spatial region maps are saved as `.npz` files within the corresponding dataset output directories.
 
+### Generated plots
+
+```text
+results/plots/
+├── 01_ranking_stability.png
+├── 02_spatial_feature_comparison.png
+├── 03_review_risk_distribution.png
+├── 04_spatial_risk_heatmaps.png
+└── 05_prediction_review_rankings.png
+```
+
+### Plot generation script
+
+```text
+src/
+└── generate_plots.py
+```
+
 ---
 
 ## 6. Hardware and Implementation
@@ -297,6 +374,12 @@ To run spatial quality assessment:
 
 ```bash
 python -m src.quality_assessment
+```
+
+To generate all five figures from existing results:
+
+```bash
+python src/generate_plots.py
 ```
 
 **Final objective:** A ground-truth-independent system that estimates segmentation review risk, ranks predictions, highlights suspicious regions, and helps experts prioritize microscopy segmentation results for inspection.
