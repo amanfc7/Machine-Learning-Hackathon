@@ -93,19 +93,19 @@ Original images are normalized independently using their image-intensity distrib
 
 For an original image with intensity values \(I\), the lower and upper normalization limits are estimated using the first and ninety-ninth percentiles:
 
-\[
+$$
 L=P_1(I), \qquad U=P_{99}(I)
-\]
+$$
 
 The normalized image is calculated as:
 
-\[
+$$
 I_{\mathrm{norm}}=
 \operatorname{clip}
 \left(
 \frac{I-L}{U-L},0,1
 \right)
-\]
+$$
 
 The normalized values are saved as unsigned 16-bit TIFF images.
 
@@ -145,9 +145,9 @@ These describe how much of the image or volume is assigned to the segmented fore
 
 For a binary mask \(M\), foreground occupancy is:
 
-\[
+$$
 F=\frac{N_{\mathrm{foreground}}}{N_{\mathrm{total}}}
-\]
+$$
 
 where:
 
@@ -160,9 +160,10 @@ Connected-component features describe the number and distribution of separated s
 
 For a binary segmentation containing \(K\) connected components:
 
-\[
-K=\sum_{j=1}^{N} \mathbf{1}(M_j \text{ belongs to a distinct component})
-\]
+$$
+K=\sum_{j=1}^{N}
+\mathbf{1}(M_j \text{ belongs to a distinct component})
+$$
 
 Component size distributions can provide additional information about object fragmentation and unusually large or small segmented structures.
 
@@ -172,10 +173,10 @@ These describe the geometry of the segmentation boundaries, including boundary c
 
 A useful general geometric relationship is the boundary-to-volume ratio:
 
-\[
+$$
 R_{\mathrm{boundary}}=
 \frac{A_{\mathrm{boundary}}}{V_{\mathrm{foreground}}}
-\]
+$$
 
 where \(A_{\mathrm{boundary}}\) is boundary area and \(V_{\mathrm{foreground}}\) is foreground volume.
 
@@ -193,9 +194,9 @@ Predictions for the same tomogram are compared to estimate how consistently diff
 
 For \(K\) predictions \(M_1,\ldots,M_K\), the voxel-wise disagreement can be represented as:
 
-\[
+$$
 D(v)=1-\frac{1}{K}\sum_{k=1}^{K}M_k(v)
-\]
+$$
 
 when the predictions are binary and the majority-vote foreground label is used as the reference at voxel \(v\).
 
@@ -211,17 +212,17 @@ Robust scaling is used to reduce the influence of extreme values.
 
 A common robust transformation is:
 
-\[
+$$
 x_{\mathrm{scaled}}=
 \frac{x-\operatorname{median}(x)}
 {\operatorname{IQR}(x)}
-\]
+$$
 
 where:
 
-\[
+$$
 \operatorname{IQR}(x)=Q_{75}(x)-Q_{25}(x)
-\]
+$$
 
 The implementation also includes safeguards for features with very small or zero interquartile ranges.
 
@@ -260,15 +261,15 @@ For a sample \(x\), let \(h(x)\) be its path length in an isolation tree.
 
 The average path length over \(T\) trees is:
 
-\[
+$$
 E[h(x)]=\frac{1}{T}\sum_{t=1}^{T}h_t(x)
-\]
+$$
 
 The normalized anomaly score is:
 
-\[
+$$
 s(x,n)=2^{-\frac{E[h(x)]}{c(n)}}
-\]
+$$
 
 where:
 
@@ -277,15 +278,15 @@ where:
 
 For \(n>2\):
 
-\[
+$$
 c(n)=2H(n-1)-\frac{2(n-1)}{n}
-\]
+$$
 
 where \(H(i)\) is the harmonic number:
 
-\[
+$$
 H(i)=\sum_{j=1}^{i}\frac{1}{j}
-\]
+$$
 
 A higher Isolation Forest anomaly score indicates that a prediction is easier to isolate and is therefore more unusual.
 
@@ -297,20 +298,20 @@ Isolation Forest is complemented by a robust statistical anomaly measure.
 
 For feature \(j\), the median and median absolute deviation (MAD) are used to estimate deviations from typical behaviour.
 
-\[
+$$
 MAD_j=\operatorname{median}
 \left(
 |x_{ij}-\operatorname{median}(x_j)|
 \right)
-\]
+$$
 
 A robust deviation can be expressed as:
 
-\[
+$$
 z_{ij}^{\mathrm{robust}}=
 \frac{|x_{ij}-\operatorname{median}(x_j)|}
 {1.4826\,MAD_j+\epsilon}
-\]
+$$
 
 where \(\epsilon\) prevents division by zero.
 
@@ -341,12 +342,12 @@ The three global components are combined using the following weights:
 
 The combined score is:
 
-\[
+$$
 R_{\mathrm{global}}=
 0.50R_{\mathrm{IF}}+
 0.30R_{\mathrm{robust}}+
 0.20R_{\mathrm{disagreement}}
-\]
+$$
 
 where each component is represented on the common risk scale used by the implementation.
 
@@ -443,11 +444,11 @@ Five ranking-stability metrics are reported.
 
 Spearman correlation measures the strength of the monotonic relationship between two prediction rankings.
 
-\[
+$$
 \rho=
 1-\frac{6\sum_{i=1}^{n}d_i^2}
 {n(n^2-1)}
-\]
+$$
 
 where:
 
@@ -462,11 +463,11 @@ For rankings with ties, the correlation is calculated using the appropriate rank
 
 Kendall's Tau-b measures ranking agreement using concordant and discordant pairs while accounting for ties.
 
-\[
+$$
 \tau_b=
 \frac{C-D}
 {\sqrt{(C+D+T_x)(C+D+T_y)}}
-\]
+$$
 
 where:
 
@@ -482,9 +483,9 @@ This metric measures whether two configurations identify the same three highest-
 
 For two top-three sets \(A\) and \(B\):
 
-\[
+$$
 J(A,B)=\frac{|A\cap B|}{|A\cup B|}
-\]
+$$
 
 **Interpretation:** A value of 1 indicates identical top-priority sets. A value of 0 indicates no overlap.
 
@@ -498,28 +499,28 @@ In this project, one configuration's ranking is used as the reference for compar
 
 Discounted cumulative gain is:
 
-\[
+$$
 DCG@k=
 \sum_{i=1}^{k}
 \frac{2^{rel_i}-1}{\log_2(i+1)}
-\]
+$$
 
 Normalized discounted cumulative gain is:
 
-\[
+$$
 NDCG@k=
 \frac{DCG@k}{IDCG@k}
-\]
+$$
 
 The symmetric pairwise form is:
 
-\[
+$$
 NDCG_{\mathrm{sym}}@3=
 \frac{
 NDCG(A\mid B)@3+
 NDCG(B\mid A)@3
 }{2}
-\]
+$$
 
 **Interpretation:** Higher values indicate stronger agreement about which predictions should appear near the top of the review-priority ranking.
 
@@ -529,12 +530,12 @@ This is a pairwise configuration-agreement measure. It is not NDCG against groun
 
 This metric measures the average absolute difference between two configurations' ranks, normalized by the maximum possible rank difference.
 
-\[
+$$
 NRD=
 \frac{1}{n}
 \sum_{i=1}^{n}
 \frac{|r_i^{(A)}-r_i^{(B)}|}{n-1}
-\]
+$$
 
 where:
 
@@ -615,18 +616,18 @@ This measures how much the predictions differ in a particular region.
 
 For \(K\) binary predictions, a voxel-wise disagreement measure can be based on the proportion of predictions that differ from the local consensus:
 
-\[
+$$
 D(v)=
 1-\max\left(
 p(v),1-p(v)
 \right)
-\]
+$$
 
 where:
 
-\[
+$$
 p(v)=\frac{1}{K}\sum_{k=1}^{K}M_k(v)
-\]
+$$
 
 Regional disagreement is obtained by aggregating the voxel-level disagreement within a region.
 
@@ -638,17 +639,17 @@ This measures the relationship between predicted segmentation boundaries and ima
 
 For an image \(I\), the gradient magnitude is:
 
-\[
+$$
 G(v)=\|\nabla I(v)\|
-\]
+$$
 
 For a region with boundary set \(\partial M\), a conceptual boundary-support measure is:
 
-\[
+$$
 B=
 \frac{1}{|\partial M|}
 \sum_{v\in\partial M}G(v)
-\]
+$$
 
 This describes how strongly image gradients support the predicted boundary.
 
@@ -660,19 +661,19 @@ This measures whether the amount of foreground segmentation in a region is unusu
 
 For region \(r\):
 
-\[
+$$
 F_r=
 \frac{N_{\mathrm{foreground},r}}
 {N_{\mathrm{total},r}}
-\]
+$$
 
 A robust deviation from typical occupancy can be expressed as:
 
-\[
+$$
 A_{F,r}=
 \frac{|F_r-\operatorname{median}(F)|}
 {\operatorname{IQR}(F)+\epsilon}
-\]
+$$
 
 Higher deviations indicate unusual regional foreground occupancy.
 
@@ -682,21 +683,21 @@ This measures the density of connected segmentation components in a region.
 
 A basic component-density measure is:
 
-\[
+$$
 C_r=
 \frac{N_{\mathrm{components},r}}
 {V_r}
-\]
+$$
 
 where \(V_r\) is the number of voxels in the region.
 
 A robust anomaly measure can then compare this value with the distribution of component densities across regions:
 
-\[
+$$
 A_{C,r}=
 \frac{|C_r-\operatorname{median}(C)|}
 {\operatorname{IQR}(C)+\epsilon}
-\]
+$$
 
 Higher values indicate unusual component density.
 
@@ -706,11 +707,11 @@ This describes unusual complexity or irregularity in predicted segmentation boun
 
 A general geometric measure of boundary complexity is:
 
-\[
+$$
 Q_r=
 \frac{A_{\mathrm{boundary},r}}
 {V_{\mathrm{foreground},r}+\epsilon}
-\]
+$$
 
 The regional value can be compared with the typical distribution of boundary characteristics to identify unusual regions.
 
@@ -735,14 +736,14 @@ Each component receives equal weight:
 
 The combined spatial risk is:
 
-\[
+$$
 R_{\mathrm{spatial}}=
 0.20R_{\mathrm{disagreement}}+
 0.20R_{\mathrm{boundary}}+
 0.20R_{\mathrm{occupancy}}+
 0.20R_{\mathrm{components}}+
 0.20R_{\mathrm{irregularity}}
-\]
+$$
 
 The individual risk components are calculated on the common risk scale used by the implementation.
 
@@ -750,11 +751,11 @@ The individual risk components are calculated on the common risk scale used by t
 
 The final review-risk score combines the global prediction assessment and spatial assessment:
 
-\[
+$$
 R_{\mathrm{combined}}=
 0.50R_{\mathrm{global}}+
 0.50R_{\mathrm{spatial}}
-\]
+$$
 
 The equal weighting gives the overall score contributions from both:
 
@@ -783,7 +784,167 @@ These maps can be used to identify high-risk areas and prioritize expert review.
 
 ---
 
-## 8. Final Results Summary
+## 8. Visualization and Plots
+
+Five plots are generated to summarize the ranking-stability experiments, global review-risk results, and spatial assessment.
+
+The plotting script is:
+
+`src/generate_plots.py`
+
+The plots are saved in:
+
+`results/plots/`
+
+These visualizations provide complementary views of the assessor's behaviour. They do not use ground-truth annotations and should not be interpreted as direct measurements of segmentation accuracy.
+
+### 8.1 Plot 1 – Selected Model Ranking Stability
+
+**File:** `01_selected_model_ranking_stability.png`
+
+This plot compares the ranking-stability results of the selected CryoET and placenta configurations.
+
+It presents all five ranking-stability metrics:
+
+1. Mean pairwise Spearman correlation.
+2. Mean pairwise Kendall's Tau-b.
+3. Mean pairwise Top-3 Jaccard similarity.
+4. Mean pairwise NDCG@3.
+5. Mean pairwise normalized rank displacement.
+
+The first four metrics are interpreted as higher-is-better measures. They indicate stronger agreement between rankings produced by different configurations.
+
+Normalized rank displacement is a lower-is-better measure. It indicates how much the prediction ranks change between configurations.
+
+**How to interpret it:**
+
+- Higher Spearman and Kendall values indicate stronger overall ranking agreement.
+- Higher Top-3 Jaccard indicates greater overlap among the highest-priority predictions.
+- Higher NDCG@3 indicates stronger agreement near the top of the rankings.
+- Lower normalized rank displacement indicates smaller changes in prediction positions.
+
+The plot allows direct comparison of the reported stability results between the two datasets.
+
+It is important to remember that this measures agreement between configurations, not correctness against reference annotations.
+
+### 8.2 Plot 2 – Hyperparameter Stability Comparison
+
+**File:** `02_hyperparameter_stability_comparison.png`
+
+This plot shows the distribution of each of the five ranking-stability metrics across all evaluated hyperparameter configurations.
+
+The distributions are displayed separately for CryoET and placenta.
+
+The selected configuration for each dataset is highlighted with a marker.
+
+The plot helps assess whether ranking consistency is generally maintained across the tested hyperparameter combinations or whether it varies substantially depending on the configuration.
+
+**How to interpret it:**
+
+- A concentrated distribution suggests that the metric is relatively consistent across configurations.
+- A wider distribution indicates that ranking agreement changes more noticeably with hyperparameter choices.
+- The highlighted selected configuration shows where the chosen model lies within the distribution.
+- For Spearman, Kendall, Top-3 Jaccard, and NDCG@3, values closer to 1 indicate stronger agreement.
+- For normalized rank displacement, values closer to 0 indicate greater stability.
+
+This visualization supports the hyperparameter-selection procedure by showing the broader stability behaviour rather than presenting only the selected configuration.
+
+### 8.3 Plot 3 – Global Review-Risk Comparison
+
+**File:** `03_global_review_risk_comparison.png`
+
+This plot compares the distributions of combined global review-risk scores for CryoET and placenta.
+
+The visualization includes a histogram and boxplot for each dataset.
+
+The combined global score summarizes three components:
+
+- Isolation Forest anomaly score.
+- Robust feature anomaly score.
+- Prediction disagreement.
+
+The global score is intended to estimate how unusual a complete predicted segmentation is relative to the other predictions assessed within its dataset.
+
+**How to interpret it:**
+
+- Higher review-risk values indicate predictions that the assessor considers more unusual and potentially more deserving of expert inspection.
+- The histogram shows the distribution and concentration of risk scores.
+- The boxplot summarizes the median, spread, and potential extreme values.
+- A wider distribution indicates greater variation in estimated review risk across predictions.
+
+The CryoET and placenta distributions should be interpreted separately because the datasets have different imaging modalities and feature distributions.
+
+This plot does not show the actual error rate or the number of incorrect segmentations.
+
+### 8.4 Plot 4 – Spatial Review-Risk Heatmaps
+
+**File:** `04_spatial_review_risk_heatmaps.png`
+
+This plot displays spatial heatmaps for representative high-risk predictions from CryoET and placenta.
+
+For each dataset, the visualization selects the prediction with the highest mean combined spatial risk and displays its highest-risk spatial slice.
+
+The horizontal and vertical axes correspond to the spatial grid coordinates.
+
+Each cell represents one spatial region, with its colour indicating the estimated combined spatial review risk.
+
+The heatmaps use a common displayed risk range to make the colour scale easier to interpret.
+
+**How to interpret it:**
+
+- Higher-risk cells indicate spatial regions that the assessor identifies as more unusual or potentially deserving of closer inspection.
+- Lower-risk cells indicate regions with lower estimated review risk.
+- Clusters of high-risk cells may help experts identify areas where several neighbouring regions deserve attention.
+- The heatmap provides a spatial overview rather than a direct visualization of segmentation errors.
+
+The selected heatmaps are representative high-risk examples, not an exhaustive display of all 198,656 spatial regions.
+
+The spatial risk values are estimated indicators and have not been verified against ground-truth error maps.
+
+### 8.5 Plot 5 – Spatial Feature Comparison
+
+**File:** `05_spatial_feature_comparison.png`
+
+This plot compares the five underlying spatial indicators for CryoET and placenta:
+
+1. Prediction disagreement.
+2. Boundary-gradient support.
+3. Foreground occupancy.
+4. Component density.
+5. Boundary irregularity.
+
+The visualization presents the mean and standard deviation of each raw spatial feature separately for the two datasets.
+
+**How to interpret it:**
+
+- The mean provides an overview of the typical feature values across assessed regions.
+- The standard deviation indicates how much the feature varies between regions.
+- Larger variation may indicate greater heterogeneity in the spatial characteristics of predictions.
+- The individual feature plots help show which characteristics contribute information to the spatial assessment.
+
+The raw spatial features have different units, numerical ranges, and interpretations. Therefore, they are displayed separately rather than treated as directly interchangeable measurements.
+
+In particular, boundary-gradient support is an image-derived quantity, while disagreement and the other anomaly-related characteristics describe different properties of the segmentation predictions.
+
+The plot is descriptive. It does not establish that one dataset has better segmentation quality than the other.
+
+### 8.6 Summary of generated plots
+
+| Plot | Filename | Main purpose |
+|---|---|---|
+| 1 | `01_selected_model_ranking_stability.png` | Compares the five selected ranking-stability metrics across datasets. |
+| 2 | `02_hyperparameter_stability_comparison.png` | Shows the distribution of all five metrics across hyperparameter configurations and highlights the selected configurations. |
+| 3 | `03_global_review_risk_comparison.png` | Compares the distributions of global review-risk scores. |
+| 4 | `04_spatial_review_risk_heatmaps.png` | Visualizes representative high-risk spatial regions. |
+| 5 | `05_spatial_feature_comparison.png` | Compares the five raw spatial indicators using their means and standard deviations. |
+
+Together, the five plots summarize the model's ranking stability, global risk behaviour, and spatial assessment outputs.
+
+They are intended to support interpretation and expert review prioritization, not to replace independent validation.
+
+---
+
+## 9. Final Results Summary
 
 The following table summarizes the completed development and assessment work.
 
@@ -818,13 +979,15 @@ The following table summarizes the completed development and assessment work.
 
 5. **Spatial assessment completed for all predictions.** The pipeline generated 198,656 regional assessments, allowing suspicious regions to be prioritized in addition to complete predictions.
 
-6. **Ground-truth annotations were not used during assessor development or scoring.** The current results therefore describe unsupervised model behaviour and estimated review risk, not independently verified segmentation accuracy.
+6. **Five comparison plots summarize the results.** The visualizations cover selected ranking stability, hyperparameter stability, global review risk, spatial review-risk heatmaps, and spatial feature distributions.
+
+7. **Ground-truth annotations were not used during assessor development or scoring.** The current results therefore describe unsupervised model behaviour and estimated review risk, not independently verified segmentation accuracy.
 
 ---
 
-## 9. Important Output Locations
+## 10. Important Output Locations
 
-### 9.1 Preprocessed data
+### 10.1 Preprocessed data
 
 ```text
 preprocessed_data/
@@ -840,7 +1003,7 @@ preprocessed_data/
     └── image_statistics.json
 ```
 
-### 9.2 Unsupervised model outputs
+### 10.2 Unsupervised model outputs
 
 ```text
 results/unsupervised_model/
@@ -858,7 +1021,7 @@ results/unsupervised_model/
 └── overall_summary.json
 ```
 
-### 9.3 Spatial quality assessment outputs
+### 10.3 Spatial quality assessment outputs
 
 ```text
 results/quality_assessment/
@@ -878,7 +1041,18 @@ results/quality_assessment/
 
 Spatial map data are saved as `.npz` files within the corresponding dataset output directories.
 
-### 9.4 Main source files
+### 10.4 Generated plots
+
+```text
+results/plots/
+├── 01_selected_model_ranking_stability.png
+├── 02_hyperparameter_stability_comparison.png
+├── 03_global_review_risk_comparison.png
+├── 04_spatial_review_risk_heatmaps.png
+└── 05_spatial_feature_comparison.png
+```
+
+### 10.5 Main source files
 
 ```text
 src/
@@ -888,12 +1062,13 @@ src/
 ├── feature_validation.py
 ├── feature_normalization.py
 ├── unsupervised_model.py
-└── quality_assessment.py
+├── quality_assessment.py
+└── generate_plots.py
 ```
 
 ---
 
-## 10. Hardware and Implementation
+## 11. Hardware and Implementation
 
 The project was developed in a university JupyterHub Linux environment.
 
@@ -920,7 +1095,7 @@ CPU-based operations are retained where they are more appropriate, including arc
 
 ---
 
-## 11. Limitations and Interpretation
+## 12. Limitations and Interpretation
 
 The current framework has several important limitations.
 
@@ -954,7 +1129,7 @@ Reference annotations have been reserved for evaluation after development. They 
 
 ---
 
-## 12. Running the Project
+## 13. Running the Project
 
 Run commands from the repository root.
 
@@ -976,11 +1151,29 @@ python -m src.unsupervised_model
 python -m src.quality_assessment
 ```
 
-The unsupervised model comparison and spatial assessment have already completed successfully for both datasets. These commands can be used to reproduce the pipeline.
+### Generate all five plots
+
+After the hyperparameter experiments and quality-assessment outputs are available, run:
+
+```bash
+python src/generate_plots.py
+```
+
+The script reads the existing experiment results, selected configurations, global assessment results, and spatial assessment results.
+
+It generates the five visualization files in:
+
+```text
+results/plots/
+```
+
+The plotting script does not train or refit the assessor and does not use ground-truth annotations.
+
+The unsupervised model comparison, spatial assessment, and plotting pipeline have already completed successfully for both datasets. These commands can be used to reproduce the pipeline.
 
 ---
 
-## 13. Future Evaluation
+## 14. Future Evaluation
 
 The next scientific validation step is to evaluate the frozen assessor against the held-out reference annotations.
 
@@ -999,17 +1192,17 @@ Potential evaluation measures include:
 
 For a binary prediction \(P\) and reference mask \(G\):
 
-\[
+$$
 Dice(P,G)=
 \frac{2|P\cap G|}
 {|P|+|G|}
-\]
+$$
 
-\[
+$$
 IoU(P,G)=
 \frac{|P\cap G|}
 {|P\cup G|}
-\]
+$$
 
 These accuracy metrics are reserved for the final evaluation stage and are not inputs to the current unsupervised model.
 
@@ -1028,6 +1221,7 @@ The project develops a ground-truth-independent microscopy segmentation assessme
 - Spatial quality indicators.
 - Global and regional review-risk aggregation.
 - Ranking stability analysis.
+- Visualization of global and spatial assessment results.
 
 The completed CryoET and placenta pipeline assesses 576 predicted segmentations and 198,656 spatial regions.
 
