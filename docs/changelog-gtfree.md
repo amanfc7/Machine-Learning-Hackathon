@@ -156,9 +156,131 @@ The submitted rankings and agreement-only rankings, compared on all 67 volumes:
 
 **Triage.** The GT volumes sit at positions 8, 13, 22, 26 and 47 of 47. Their best Dice values (0.878–0.900) are too close together to validate the risk score.
 
-### `gtfree_qa.py` on placenta
+### `gtfree_qa.py` on placenta (2 GT volumes)
 
-Still running when this was written. The results go to `results/gtfree/placenta/` on the server.
+| Method | Spearman | Top-1 | Regret | NDCG |
+|---|---|---|---|---|
+| agreement | **0.756** | 0.0 | 0.033 | 0.945 |
+| edge | −0.317 | 0.5 | 0.040 | 0.889 |
+| appearance (`app_self`) | 0.463 | 1.0 | 0.000 | 0.918 |
+| physics | −0.256 | 0.0 | 0.057 | 0.831 |
+| image_only | −0.091 | 0.5 | 0.009 | 0.898 |
+| image_only_crfqa | −0.256 | 0.0 | 0.098 | 0.816 |
+| agreement+image | 0.201 | 0.5 | 0.009 | 0.941 |
+
+- The edge and physics terms rank in the wrong direction on placenta, and they pull the `agreement+image` combination down. Appearance is the only image term with signal.
+- **Error localisation (AUROC):**
+
+  | Map | Whole volume | Boundary band |
+  |---|---|---|
+  | disagreement | 0.911 | 0.888 |
+  | edge | 0.544 | 0.547 |
+
+- The top-3 ROIs hold only 3.6% of the error voxels, because placenta errors are spread throughout the volume.
+
+### Does CRF-QA's consensus potential help? (2026-12-17)
+
+CRF-QA's consensus term was ported exactly:
+
+- reliability weights that iteratively down-weight outlier candidates
+- a leave-one-out weighted soft consensus
+- cross-entropy, normalised by the consensus mass
+
+On CryoET the port matches their `phi_consensus` values to within 1e-5. On placenta it differs by up to 0.24, probably because CRF-QA processes 512³ volumes in slabs; their own consensus-only score there was 0.365 against 0.354 for the port. The test ran on the GT volumes only, with labels only. The script is a scratch file (`consensus_test.py` on the server, not in the repo); its outputs are `results/gtfree/consensus_test_summary.csv` and `results/gtfree/<ds>/consensus_test_terms.csv` on the server.
+
+| Spearman (top-1) | CryoET (5) | Placenta (2) | FIB-SEM, 4 slots (169) |
+|---|---|---|---|
+| agreement (mean Dice) | 0.819 (0.4) | **0.756** (0.0) | **0.551** (0.27) |
+| consensus CE (CRF-QA) | 0.638 (0.4) | 0.354 (0.0) | 0.538 (0.29) |
+| diag: CE, no outlier weighting | 0.695 (0.4) | 0.567 (0.0) | – |
+| diag: Dice, with outlier weighting | 0.800 (0.4) | 0.329 (0.0) | – |
+| agreement+consensus | 0.786 (0.4) | 0.622 (0.0) | 0.543 (0.29) |
+| agreement+image | 0.824 (0.8) | 0.201 (0.5) | – |
+| consensus+image | 0.805 (0.8) | 0.049 (0.5) | – |
+| agreement+consensus+image | **0.862** (0.8) | 0.402 (0.5) | – |
+| agreement+appearance | 0.757 (0.4) | **0.793 (1.0)** | – |
+
+**Conclusion: the consensus potential does not help.**
+
+- Alone it is worse than agreement on every dataset.
+- Adding it to agreement makes things slightly worse.
+- Both of its ingredients hurt:
+  - Cross-entropy instead of Dice: CryoET drops from 0.819 to 0.695.
+  - Outlier weighting: on placenta it concentrates almost all the weight on 2–3 of the 10 candidates, and Dice drops from 0.756 to 0.329.
+- The +0.04 for `agreement+consensus+image` on CryoET is within noise for 5 volumes, and the same combination hurts on placenta. Not adopted.
+- `agreement+appearance` is the best on placenta, but it was added to the list after seeing that appearance worked there. Treat that result as a hypothesis, not evidence.
+
+### Final quality score: equal weights, GT-calibrated directions (2026-12-17)
+
+New file: `src/calibrated_score.py`. `src/fibsem_submission.py` now also writes `terms_fibsem.csv` with label-only FIB-SEM terms.
+
+**Definition.** For candidate *i* in group *g* (a 3D volume or a FIB-SEM image) and term *t*:
+
+```
+z_it = (x_it − median_g x_t) / std_g x_t              within-group standardisation
+Q_i  = (1/|T*|) · Σ_{t ∈ T*} s_t · z_it                 equal weights
+```
+
+**Calibration** is the only step that reads GT:
+
+- ρ_gt = within-group Spearman between term *t* and the target *y*:
+  - CryoET and placenta: *y* = true Dice.
+  - FIB-SEM: *y* = 1 for the proofread slot, otherwise 0, because the task there is to **find the proofread label**.
+- s_t = sign(mean ρ_gt), but only if that direction is reliable; otherwise s_t = 0.
+  - With 5 or more groups: one-sided binomial sign test, p < 0.05.
+  - With fewer than 5 groups: every group must have the same sign.
+- T* = the terms with s_t ≠ 0. If T* is empty, the fallback is agreement with sign +1.
+
+So the weights stay equal. GT decides only each term's direction and whether it is used. Scoring itself needs no GT.
+
+**Evaluation** uses grouped cross-validation, refitting the calibration each fold. CryoET and placenta leave one GT volume out. FIB-SEM leaves one acquisition batch out, because near-duplicate images share a batch.
+
+**Terms**
+
+- CryoET and placenta: agreement, edge, app_self, physics.
+- FIB-SEM: agreement, fg_frac, lone_frac, lone_blob_share, lone_blobs_mpx, boundary_density, roughness, frag_mpx, holes_mpx (defined in `fibsem_submission.py`).
+
+**Calibrated signs** (fitted on all GT groups):
+
+| Dataset | Used (sign) | Dropped (unreliable) |
+|---|---|---|
+| CryoET | agreement +, edge +, app_self + | physics (4 of 5 volumes agree) |
+| Placenta | agreement +, edge −, app_self +, physics − | — (only 2 volumes, so unanimity is a weak test) |
+| FIB-SEM | agreement +, fg_frac −, lone_blob_share −, roughness −, frag_mpx −, holes_mpx − | lone_frac, lone_blobs_mpx, boundary_density |
+
+**Held-out results** (grouped CV):
+
+| Dataset | Calibrated Q | Agreement only (no GT) | Equal weights, all +1 (no GT) |
+|---|---|---|---|
+| CryoET (Spearman / top-1 / regret) | **0.867 / 0.6 / 0.0045** | 0.819 / 0.4 / 0.008 | 0.824 / 0.8 / 0.001 |
+| Placenta (Spearman / top-1 / regret) | 0.640 / 0.5 / 0.026 | **0.756** / 0.0 / 0.033 | 0.201 / 0.5 / 0.009 |
+| FIB-SEM (proofread top-1 / mean rank / MRR) | **0.379 / 1.96 / 0.638** | 0.272 / 2.29 / 0.554 | – |
+
+FIB-SEM chance level: top-1 = 0.25, mean rank = 2.5.
+
+**What this shows**
+
+- On FIB-SEM the proofread label tends to have **less foreground, smoother boundaries and fewer small fragments** than the model labels. The strongest single terms:
+  - lowest roughness picks the proofread slot in 42.6% of images
+  - lowest fg_frac in 39.6%
+- The "lone dissent" idea did not work. The proofread label is *less* often the slot that alone disagrees with the other three.
+- Equal weights dilute the strong FIB-SEM terms with weaker ones: 0.379 combined vs 0.426 for roughness alone. Using a single best term, or a stricter reliability threshold, would be a further GT-driven choice and should go through the same cross-validation.
+- **Placenta:** calibrating on one volume and testing on the other is below agreement alone. With 2 GT volumes, calibration cannot be trusted there.
+- **Guideline:** this score uses GT for calibration, which goes beyond "testing or validating" in the strict reading of the challenge guideline. For FIB-SEM it is easier to defend: `key.csv` is released as the answer key and a separate test set is held back.
+
+Outputs go to `results/calibrated/<ds>/` on the server:
+
+- `calibration.json` (signs, per-fold signs, CV means, references)
+- `cv_per_group.csv`
+- `scores_<ds>.csv`
+- `submission_<ds>_rankings.csv`
+
+```
+python src/fibsem_submission.py --data data/fibsem/data.csv --root data/fibsem   # terms_fibsem.csv
+python src/calibrated_score.py --dataset cryoet      # needs gtfree_qa.py score + evaluate first
+python src/calibrated_score.py --dataset placenta
+python src/calibrated_score.py --dataset fibsem
+```
 
 ---
 
@@ -175,7 +297,8 @@ Still running when this was written. The results go to `results/gtfree/placenta/
 
 ## Open items
 
-- [ ] Finish the placenta `gtfree_qa.py` run and add its results here.
+- [x] Finish the placenta `gtfree_qa.py` run and add its results here.
+- [x] Test CRF-QA's consensus potential. It does not help (see above).
 - [ ] Compare three methods on all datasets with one metric script:
   - A: learned scorer, held-out
   - B: CRF-QA
