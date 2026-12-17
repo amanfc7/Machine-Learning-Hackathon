@@ -23,6 +23,7 @@ dependencies = [
     # learned models (error model, proofread classifier experiments)
     "torch>=2.2",
     "torchvision>=0.17",
+    "xgboost>=2.0",
     # review dashboard
     "streamlit>=1.40.0",
 ]
