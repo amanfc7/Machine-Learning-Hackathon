@@ -15,7 +15,11 @@ preprocessed_data/
 Microscopy_Dataset_Inspection/
 
 # RESULTS
-# Keep project reports, feature tables, and model outputs in Git.
+# New outputs are not committed by default (local runs produce many large files).
+# Files already tracked under results/ stay tracked. To commit a new report on
+# purpose, use `git add -f results/<file>`. Final rankings live in submissions/.
+results/*
+!results/.gitkeep
 
 # MODEL CHECKPOINTS
 *.pt
