@@ -1,0 +1,90 @@
+{
+    "total_records": 576,
+    "datasets": {
+        "cryoet": {
+            "record_count": 376,
+            "feature_count": 15,
+            "output_file": "/home/jovyan/Machine-Learning-Hackathon/results/feature_normalization/cryoet/normalized_features.csv",
+            "parameter_file": "/home/jovyan/Machine-Learning-Hackathon/results/feature_normalization/cryoet/normalization_parameters.json"
+        },
+        "placenta": {
+            "record_count": 200,
+            "feature_count": 15,
+            "output_file": "/home/jovyan/Machine-Learning-Hackathon/results/feature_normalization/placenta/normalized_features.csv",
+            "parameter_file": "/home/jovyan/Machine-Learning-Hackathon/results/feature_normalization/placenta/normalization_parameters.json"
+        }
+    },
+    "feature_audit": {
+        "cryoet": {
+            "record_count": 376,
+            "constant_features": [],
+            "high_correlation_pairs": [
+                {
+                    "feature_a": "foreground_fraction",
+                    "feature_b": "mean_slice_foreground_fraction",
+                    "spearman_correlation": 1.0
+                },
+                {
+                    "feature_a": "foreground_fraction",
+                    "feature_b": "regional_occupancy_std",
+                    "spearman_correlation": 0.912008804108584
+                },
+                {
+                    "feature_a": "foreground_fraction",
+                    "feature_b": "inter_prediction_disagreement",
+                    "spearman_correlation": 0.9248984705683165
+                },
+                {
+                    "feature_a": "mean_slice_foreground_fraction",
+                    "feature_b": "regional_occupancy_std",
+                    "spearman_correlation": 0.912008804108584
+                },
+                {
+                    "feature_a": "mean_slice_foreground_fraction",
+                    "feature_b": "inter_prediction_disagreement",
+                    "spearman_correlation": 0.9248984705683165
+                }
+            ]
+        },
+        "placenta": {
+            "record_count": 200,
+            "constant_features": [],
+            "high_correlation_pairs": [
+                {
+                    "feature_a": "foreground_fraction",
+                    "feature_b": "mean_slice_foreground_fraction",
+                    "spearman_correlation": 1.0
+                },
+                {
+                    "feature_a": "foreground_fraction",
+                    "feature_b": "largest_component_size_mean",
+                    "spearman_correlation": 0.9453459696871512
+                },
+                {
+                    "feature_a": "mean_slice_foreground_fraction",
+                    "feature_b": "largest_component_size_mean",
+                    "spearman_correlation": 0.9453459696871512
+                }
+            ]
+        }
+    },
+    "redundancy_check": {
+        "cryoet": {
+            "maximum_absolute_difference": 0.0,
+            "equivalent_within_tolerance": true
+        },
+        "placenta": {
+            "maximum_absolute_difference": 0.0,
+            "equivalent_within_tolerance": true
+        }
+    },
+    "excluded_features": [
+        "mean_slice_foreground_fraction"
+    ],
+    "scaling_method": "RobustScaler",
+    "ground_truth_used": false,
+    "reference_masks_loaded": false,
+    "prediction_masks_loaded": false,
+    "original_feature_csv_modified": false,
+    "interpretation_warning": "Feature scaling does not indicate segmentation quality. It only places numerical features on comparable scales."
+}

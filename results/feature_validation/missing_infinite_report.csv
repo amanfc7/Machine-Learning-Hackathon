@@ -1,0 +1,17 @@
+feature,missing_count,infinite_count,invalid_count
+foreground_fraction,0,0,0
+mean_slice_foreground_fraction,0,0,0
+std_slice_foreground_fraction,0,0,0
+slice_foreground_fraction_cv,0,0,0
+adjacent_slice_iou_mean,0,0,0
+sampled_slice_component_count_mean,0,0,0
+sampled_slice_component_count_std,0,0,0
+median_component_size_mean,0,0,0
+largest_component_size_mean,0,0,0
+boundary_gradient_mean,0,0,0
+boundary_gradient_ratio_mean,0,0,0
+foreground_intensity_mean,0,0,0
+foreground_intensity_std_mean,0,0,0
+foreground_background_contrast_mean,0,0,0
+regional_occupancy_std,0,0,0
+inter_prediction_disagreement,0,0,0

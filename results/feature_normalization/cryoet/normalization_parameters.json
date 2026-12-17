@@ -1,0 +1,65 @@
+{
+    "dataset": "cryoet",
+    "record_count": 376,
+    "scaling_method": "RobustScaler",
+    "quantile_range": [
+        25.0,
+        75.0
+    ],
+    "features_used": [
+        "foreground_fraction",
+        "std_slice_foreground_fraction",
+        "slice_foreground_fraction_cv",
+        "adjacent_slice_iou_mean",
+        "sampled_slice_component_count_mean",
+        "sampled_slice_component_count_std",
+        "median_component_size_mean",
+        "largest_component_size_mean",
+        "boundary_gradient_mean",
+        "boundary_gradient_ratio_mean",
+        "foreground_intensity_mean",
+        "foreground_intensity_std_mean",
+        "foreground_background_contrast_mean",
+        "regional_occupancy_std",
+        "inter_prediction_disagreement"
+    ],
+    "excluded_redundant_features": [
+        "mean_slice_foreground_fraction"
+    ],
+    "center_median": {
+        "foreground_fraction": 0.01521238965520465,
+        "std_slice_foreground_fraction": 0.00372437537189355,
+        "slice_foreground_fraction_cv": 0.2671737256053657,
+        "adjacent_slice_iou_mean": 0.7873225819084708,
+        "sampled_slice_component_count_mean": 24.279464285714283,
+        "sampled_slice_component_count_std": 5.709463970870654,
+        "median_component_size_mean": 150.125,
+        "largest_component_size_mean": 459.37222222222226,
+        "boundary_gradient_mean": 60000.7995797822,
+        "boundary_gradient_ratio_mean": 1.1573629424969356,
+        "foreground_intensity_mean": 22116.47253322849,
+        "foreground_intensity_std_mean": 10368.392736751819,
+        "foreground_background_contrast_mean": -9750.009918064025,
+        "regional_occupancy_std": 0.022972420073484802,
+        "inter_prediction_disagreement": 0.00532071084687195
+    },
+    "scale_iqr": {
+        "foreground_fraction": 0.011401062978611898,
+        "std_slice_foreground_fraction": 0.002179377429617975,
+        "slice_foreground_fraction_cv": 0.13209283100544048,
+        "adjacent_slice_iou_mean": 0.05010004797549483,
+        "sampled_slice_component_count_mean": 23.307236842105265,
+        "sampled_slice_component_count_std": 5.038714871203058,
+        "median_component_size_mean": 156.65282738095237,
+        "largest_component_size_mean": 201.97053571428563,
+        "boundary_gradient_mean": 11057.595141284488,
+        "boundary_gradient_ratio_mean": 0.11026411825573268,
+        "foreground_intensity_mean": 5672.783722330729,
+        "foreground_intensity_std_mean": 1635.1687374196463,
+        "foreground_background_contrast_mean": 5010.976974703361,
+        "regional_occupancy_std": 0.013953491443031572,
+        "inter_prediction_disagreement": 0.0036881221505932252
+    },
+    "ground_truth_used": false,
+    "reference_masks_loaded": false
+}

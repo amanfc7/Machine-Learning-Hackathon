@@ -15,8 +15,7 @@ preprocessed_data/
 Microscopy_Dataset_Inspection/
 
 # RESULTS
-results/*
-!results/.gitkeep
+# Keep project reports, feature tables, and model outputs in Git.
 
 # MODEL CHECKPOINTS
 *.pt

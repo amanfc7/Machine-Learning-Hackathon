@@ -1,0 +1,172 @@
+{
+    "input_file": "/home/jovyan/Machine-Learning-Hackathon/results/feature_extraction/prediction_features.csv",
+    "output_directory": "/home/jovyan/Machine-Learning-Hackathon/results/feature_validation",
+    "total_records": 576,
+    "feature_count": 16,
+    "feature_columns": [
+        "foreground_fraction",
+        "mean_slice_foreground_fraction",
+        "std_slice_foreground_fraction",
+        "slice_foreground_fraction_cv",
+        "adjacent_slice_iou_mean",
+        "sampled_slice_component_count_mean",
+        "sampled_slice_component_count_std",
+        "median_component_size_mean",
+        "largest_component_size_mean",
+        "boundary_gradient_mean",
+        "boundary_gradient_ratio_mean",
+        "foreground_intensity_mean",
+        "foreground_intensity_std_mean",
+        "foreground_background_contrast_mean",
+        "regional_occupancy_std",
+        "inter_prediction_disagreement"
+    ],
+    "device_available": "Tesla T4",
+    "analysis_device": "CPU for tabular statistics and plotting",
+    "cuda_available": true,
+    "ground_truth_used": false,
+    "reference_masks_loaded": false,
+    "prediction_masks_loaded": false,
+    "input_csv_modified": false,
+    "outlier_method": "Robust z-score using MAD, with IQR fallback",
+    "outlier_threshold": 3.5,
+    "correlation_method": "Spearman",
+    "correlation_threshold": 0.9,
+    "integrity": {
+        "total_records": 576,
+        "duplicate_prediction_records": 0,
+        "missing_identifiers": {
+            "dataset": 0,
+            "sample_id": 0,
+            "prediction_file": 0
+        },
+        "dataset_record_counts": {
+            "cryoet": {
+                "actual": 376,
+                "expected": 376,
+                "matches_expected": true
+            },
+            "placenta": {
+                "actual": 200,
+                "expected": 200,
+                "matches_expected": true
+            }
+        },
+        "unexpected_datasets": []
+    },
+    "missing_and_infinite_values": [
+        {
+            "feature": "foreground_fraction",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "mean_slice_foreground_fraction",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "std_slice_foreground_fraction",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "slice_foreground_fraction_cv",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "adjacent_slice_iou_mean",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "sampled_slice_component_count_mean",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "sampled_slice_component_count_std",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "median_component_size_mean",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "largest_component_size_mean",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "boundary_gradient_mean",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "boundary_gradient_ratio_mean",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "foreground_intensity_mean",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "foreground_intensity_std_mean",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "foreground_background_contrast_mean",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "regional_occupancy_std",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        },
+        {
+            "feature": "inter_prediction_disagreement",
+            "missing_count": 0,
+            "infinite_count": 0,
+            "invalid_count": 0
+        }
+    ],
+    "datasets": {
+        "cryoet": {
+            "prediction_records": 376,
+            "feature_count": 16,
+            "constant_features": [],
+            "feature_pairs_above_correlation_threshold": 5,
+            "outlier_observations": 173
+        },
+        "placenta": {
+            "prediction_records": 200,
+            "feature_count": 16,
+            "constant_features": [],
+            "feature_pairs_above_correlation_threshold": 3,
+            "outlier_observations": 198
+        }
+    },
+    "interpretation_warning": "Statistical outliers and correlations are diagnostic observations, not ground-truth quality labels. Unusual feature values do not automatically indicate poor segmentation."
+}
