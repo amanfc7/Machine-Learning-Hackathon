@@ -176,11 +176,18 @@
         "robust_feature_anomaly": 0.3,
         "prediction_disagreement": 0.2
     },
-    "selection_method": "Within-tomogram ranking stability and configuration agreement.",
+    "selection_method": "Within-tomogram ranking stability and configuration agreement. The existing selection rule uses Spearman correlation, Top-3 Jaccard and baseline Spearman as tie-breakers. Kendall's Tau, symmetric NDCG@3 and normalized rank displacement are additionally reported.",
+    "ranking_stability_metrics": [
+        "mean_pairwise_spearman",
+        "mean_pairwise_kendall_tau",
+        "mean_pairwise_top3_jaccard",
+        "mean_pairwise_ndcg_at_3",
+        "mean_pairwise_normalized_rank_displacement"
+    ],
     "ground_truth_used": false,
     "reference_masks_loaded": false,
     "prediction_masks_loaded": false,
     "quality_labels_used": false,
     "combined_results": "/home/jovyan/Machine-Learning-Hackathon/results/unsupervised_model/all_dataset_assessments.csv",
-    "interpretation_warning": "These are unsupervised review-risk estimates, not verified segmentation quality or accuracy. Configuration stability does not establish correctness."
+    "interpretation_warning": "These are unsupervised review-risk estimates, not verified segmentation quality or accuracy. Configuration stability does not establish correctness. NDCG is calculated using another configuration's ranking as relevance and is not ground-truth-based."
 }

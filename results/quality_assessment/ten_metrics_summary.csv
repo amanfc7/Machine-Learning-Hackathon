@@ -1,11 +1,21 @@
-metric,category,cryoet,placenta
-Spearman correlation,Ranking stability,0.9606,0.9769
-Kendall's Tau,Ranking stability,,
-Top-3 Jaccard,Ranking stability,0.9131,0.9347
-NDCG@3,Ranking stability,,
-Rank displacement,Ranking stability,,
-Prediction disagreement,Spatial assessment,0.0087,0.1807
-Boundary-gradient support,Spatial assessment,0.0444,0.0589
-Foreground occupancy,Spatial assessment,0.0167,0.3921
-Component density,Spatial assessment,0.0001,0.0004
-Boundary irregularity,Spatial assessment,0.2113,0.1134
+dataset,metric_category,metric,value
+cryoet,ranking_stability,Spearman correlation,0.9606322877575744
+cryoet,ranking_stability,Kendall's Tau,0.9079293547470976
+cryoet,ranking_stability,Top-3 Jaccard,0.9130473416596732
+cryoet,ranking_stability,NDCG@3,0.9745118912552472
+cryoet,ranking_stability,Normalized rank displacement,0.0442236898708773
+cryoet,spatial_feature_mean,Prediction disagreement,0.008650433593970582
+cryoet,spatial_feature_mean,Boundary-gradient support,0.04439848218637653
+cryoet,spatial_feature_mean,Foreground occupancy,0.01666916611947757
+cryoet,spatial_feature_mean,Component density,6.63604714579579e-05
+cryoet,spatial_feature_mean,Boundary irregularity,0.21132879109217972
+placenta,ranking_stability,Spearman correlation,0.9769244212340792
+placenta,ranking_stability,Kendall's Tau,0.935639749437828
+placenta,ranking_stability,Top-3 Jaccard,0.9275766016713092
+placenta,ranking_stability,NDCG@3,0.9888286368719956
+placenta,ranking_stability,Normalized rank displacement,0.0312426493345712
+placenta,spatial_feature_mean,Prediction disagreement,0.18068291767868502
+placenta,spatial_feature_mean,Boundary-gradient support,0.058899024716482486
+placenta,spatial_feature_mean,Foreground occupancy,0.3921282847970724
+placenta,spatial_feature_mean,Component density,0.0003732316941022873
+placenta,spatial_feature_mean,Boundary irregularity,0.11336684588103635
