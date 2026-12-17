@@ -18,6 +18,7 @@ and the error map with the true errors (voxel AUROC).
 Usage:
     python src/error_model.py --root data/cryoet --holdout CryoET008 --steps 1500   # one fold
     python src/error_model.py --root data/cryoet --holdout all --steps 1500         # all folds
+    python src/error_model.py --root data/cryoet --holdout final --steps 3000       # submission: train on all GT, score all volumes
 Outputs in results/error_model/<root name>/
 """
 import argparse
@@ -166,11 +167,94 @@ def dice(a, b):
     return 2.0 * np.count_nonzero(a & b) / s if s else 1.0
 
 
+# ----------------------------------------------------------------------------- final
+def run_final(root, data, a, dev, out_dir):
+    """Train on ALL GT volumes, then score every volume in root/image (GT not used at scoring).
+
+    Scores of GT volumes are in-sample here (the model saw their GT); for training the
+    ranker use the leave-one-volume-out scores (scores_all.csv) for those volumes instead.
+    """
+    path = out_dir / "unet_final.pt"
+    if a.eval_only:
+        model = UNet(base=a.base).to(dev)
+        model.load_state_dict(torch.load(path, map_location=dev))
+    else:
+        print(f"\n== Final model: train on {list(data)}", flush=True)
+        model = train(list(data.values()), a, seed=123, dev=dev)
+        torch.save(model.state_dict(), path)
+
+    map_dir = out_dir / "errormaps_final"
+    map_dir.mkdir(exist_ok=True)
+    vols = sorted({q.name.split("_pred_")[0] for q in (root / "segmentations").glob("*_pred_*.tif*")})
+    rows = []
+    for i, vol in enumerate(vols):
+        t0 = time.time()
+        img = normalize(tifffile.imread(next((root / "image").glob(f"{vol}.tif*"))))
+        gt = data[vol]["gt"] if vol in data else None
+        maps = {}
+        for q in sorted((root / "segmentations").glob(f"{vol}_pred_*.tif*")):
+            lab = tifffile.imread(q) > 0
+            pm = predict_volume(model, img, lab, dev, batch=16 if dev.type == "cuda" else 8)
+            n_lab = max(int(np.count_nonzero(lab)), 1)
+            est = 1.0 - float(pm.astype(np.float32).sum()) / (2.0 * n_lab)
+            rows.append({"volume": vol, "candidate": q.name, "est_dice": est,
+                         "pred_error_voxels": float(pm.astype(np.float32).sum()),
+                         "has_gt": gt is not None, "in_training": vol in data,
+                         "true_dice": dice(lab, gt) if gt is not None else np.nan})
+            if a.save_maps == "all":
+                maps[q.name] = pm
+            elif a.save_maps == "best" and (not maps or est > max(r["est_dice"] for r in rows[:-1] if r["volume"] == vol)):
+                maps = {q.name: pm}
+        for name, pm in maps.items():
+            # uint8 error probability (0-255), compressed, same shape as the volume
+            tifffile.imwrite(map_dir / f"errormap_{name.split('.')[0]}.tif",
+                             np.round(pm.astype(np.float32) * 255).astype(np.uint8), compression="zlib")
+        r = [x for x in rows if x["volume"] == vol]
+        best = max(r, key=lambda x: x["est_dice"])
+        print(f"  [{i + 1}/{len(vols)}] {vol}: {len(r)} candidates, best {best['candidate']} "
+              f"(est {best['est_dice']:.3f})  {time.time() - t0:.0f}s", flush=True)
+        pd.DataFrame(rows).to_csv(out_dir / f"scores_final{a.tag}.csv", index=False)
+    print(f"FINAL_DONE: {len(vols)} volumes, {len(rows)} candidates -> {out_dir / f'scores_final{a.tag}.csv'}", flush=True)
+
+
+def run_maps(root, gt_vols, a, dev, out_dir):
+    """Error maps for chosen candidates (CSV with columns volume, file), e.g. each volume's top pick.
+
+    GT volumes use their leave-one-volume-out model (unet_holdout_<vol>.pt), so maps that are
+    later validated on that GT were made by a model that never saw it; other volumes use
+    unet_final.pt.
+    """
+    picks = pd.read_csv(a.maps_for)
+    map_dir = out_dir / "errormaps_review"
+    map_dir.mkdir(exist_ok=True)
+    models = {}
+
+    def get(name):
+        if name not in models:
+            m = UNet(base=a.base).to(dev)
+            m.load_state_dict(torch.load(out_dir / name, map_location=dev))
+            models.clear()
+            models[name] = m
+        return models[name]
+
+    picks = picks.assign(model_file=[f"unet_holdout_{v}.pt" if v in gt_vols else "unet_final.pt" for v in picks.volume])
+    for i, r in enumerate(picks.sort_values("model_file").itertuples()):
+        t0 = time.time()
+        img = normalize(tifffile.imread(next((root / "image").glob(f"{r.volume}.tif*"))))
+        lab = tifffile.imread(root / "segmentations" / r.file) > 0
+        pm = predict_volume(get(r.model_file), img, lab, dev, batch=16 if dev.type == "cuda" else 8)
+        tifffile.imwrite(map_dir / f"errormap_{Path(r.file).stem}.tif",
+                         np.round(pm.astype(np.float32) * 255).astype(np.uint8), compression="zlib")
+        print(f"  [{i + 1}/{len(picks)}] {r.file} ({r.model_file})  {time.time() - t0:.0f}s", flush=True)
+    print(f"MAPS_DONE: {len(picks)} maps -> {map_dir}", flush=True)
+
+
 # ----------------------------------------------------------------------------- main
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--root", required=True)
-    p.add_argument("--holdout", default="all", help="volume id, or 'all' for leave-one-volume-out")
+    p.add_argument("--holdout", default="all", help="volume id, 'all' for leave-one-volume-out, 'final' (train on all GT volumes, score every volume), "
+                        "or 'maps' (error maps for --maps-for with the saved models)")
     p.add_argument("--steps", type=int, default=1500)
     p.add_argument("--batch", type=int, default=16)
     p.add_argument("--crop", type=int, default=128)
@@ -183,6 +267,10 @@ def main():
     p.add_argument("--eval-only", action="store_true", help="load the saved model of each fold instead of training")
     p.add_argument("--blank-image", action="store_true",
                    help="ablation: replace the image channels by zeros (mean grey) at inference, keep the label")
+    p.add_argument("--save-maps", choices=["none", "best", "all"], default="best",
+                   help="final mode: save error maps (uint8 tif) of the best-scored candidate per volume, all, or none")
+    p.add_argument("--maps-for", default=None,
+                   help="with --holdout maps: CSV (volume, file) of candidates to write error maps for")
     p.add_argument("--tag", default="", help="suffix for output files, e.g. _blank")
     a = p.parse_args()
     if a.threads:
@@ -194,10 +282,13 @@ def main():
     out_dir = Path(a.out) / root.name
     out_dir.mkdir(parents=True, exist_ok=True)
     gt_vols = sorted(g.name.split("_gt")[0] for g in (root / "sample_groundtruth").glob("*_gt.tif*"))
-    holdouts = gt_vols if a.holdout == "all" else [a.holdout]
-
     print(f"Loading {len(gt_vols)} GT volumes ...", flush=True)
     data = {v: load_volume(root, v) for v in gt_vols}
+    if a.holdout == "final":
+        return run_final(root, data, a, dev, out_dir)
+    if a.holdout == "maps":
+        return run_maps(root, set(data), a, dev, out_dir)
+    holdouts = gt_vols if a.holdout == "all" else [a.holdout]
 
     rows, summary = [], []
     for fold, ho in enumerate(holdouts):
