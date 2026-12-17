@@ -41,10 +41,12 @@ def load(paths, extra=None):
         d["dataset"] = p.replace("\\", "/").split("features3d_")[-1].replace(".csv", "").replace("_all", "")
         dfs.append(d)
     df = pd.concat(dfs, ignore_index=True)
-    if extra:  # error-model scores (error_model.py scores_*.csv), matched by file name
-        e = pd.read_csv(extra)
+    if extra:  # error-model scores (error_model.py scores_*.csv), matched by file name;
+        # with several files the first one wins for a candidate scored in more than one
+        e = pd.concat([pd.read_csv(x) for x in extra], ignore_index=True)
         gt_names = df[df.is_gt].set_index("volume")["label"]
         e["label"] = [gt_names.get(v, c) if c == "GROUND_TRUTH" else c for v, c in zip(e.volume, e.candidate)]
+        e = e.drop_duplicates("label", keep="first")
         df = df.merge(e[["label", "est_dice"]].rename(columns={"est_dice": "err_est_dice"}), on="label", how="left")
     base = [c for c in df.columns if c not in ID_COLS]
     for c in base:  # relative to the volume's predictions (no GT involved)
@@ -94,17 +96,34 @@ def lovo(df, feats, model_fn, label):
 
 
 def predict_all(df, feats, model_fn, out_dir):
-    """Fit on all GT volumes (pooled), score every prediction, write rankings."""
+    """Fit on all GT volumes (pooled), score every prediction, write rankings.
+
+    scores_<ds>.csv also holds score_oof: for GT volumes the leave-one-volume-out score
+    (model fitted without that volume), elsewhere the same as score. Use score_oof
+    whenever GT volumes are used to validate something downstream (maps, triage).
+    """
     train_df = df[~df.is_gt & df.target.notna()]
     model = model_fn().fit(train_df[feats].values, train_df["target"].values)
     pr = df[~df.is_gt].copy()
+    missing = pr[pr[feats].isna().any(axis=1)]
+    if len(missing):
+        raise SystemExit(f"{len(missing)} predictions lack a feature value (e.g. no error-model score) in volumes "
+                         f"{sorted(missing.volume.unique())[:10]}; score them first or pick a feature set without err_")
     pr["score"] = model.predict(pr[feats].values)
+    pr["score_oof"] = pr["score"]
+    for vol in train_df.volume.unique():
+        m = model_fn().fit(train_df.loc[train_df.volume != vol, feats].values,
+                           train_df.loc[train_df.volume != vol, "target"].values)
+        sel = pr.volume == vol
+        pr.loc[sel, "score_oof"] = m.predict(pr.loc[sel, feats].values)
     pr["rank_in_volume"] = pr.groupby("volume")["score"].rank(ascending=False, method="first").astype(int)
     pr = pr.sort_values(["dataset", "volume", "rank_in_volume"])
     out_dir.mkdir(parents=True, exist_ok=True)
     for ds, d in pr.groupby("dataset"):
         d[["label"]].rename(columns={"label": "file"}).to_csv(out_dir / f"submission_{ds}_rankings.csv", index=False)
-        d[["volume", "label", "rank_in_volume", "score", "true_dice"]].to_csv(out_dir / f"scores_{ds}.csv", index=False)
+        cols = ["volume", "label", "rank_in_volume", "score", "score_oof"] + \
+            (["err_est_dice"] if "err_est_dice" in d else []) + ["true_dice"]
+        d[cols].to_csv(out_dir / f"scores_{ds}.csv", index=False)
         n_vol = d.volume.nunique()
         print(f"  {ds}: {n_vol} volumes, {len(d)} predictions -> {out_dir / f'submission_{ds}_rankings.csv'}")
         # sanity check on GT volumes (in-sample, so optimistic)
@@ -121,10 +140,13 @@ def main():
     ap.add_argument("--predict-all", action="store_true",
                     help="after evaluating, fit on all GT volumes and rank every volume")
     ap.add_argument("--model", default="gboost", choices=["gboost", "ridge"])
-    ap.add_argument("--features", default="label-only",
-                    choices=["label-only raw (no other predictions used)", "label-only", "label-only+agreement"])
+    ap.add_argument("--features", default="error model + label-only",
+                    choices=[p + f for p in ("", "error model + ") for f in
+                             ("label-only raw (no other predictions used)", "label-only", "label-only+agreement")])
     ap.add_argument("--out", default="results/rankings_3d")
-    ap.add_argument("--extra", default=None, help="error-model scores CSV to add as a feature (err_est_dice)")
+    ap.add_argument("--extra", nargs="+", default=None,
+                    help="error-model scores CSV(s) to add as a feature (err_est_dice); first file wins on overlap, "
+                         "e.g. leave-one-out scores_all.csv first, then scores_final.csv for the volumes without GT")
     args = ap.parse_args()
     df_all, base = load(args.paths, args.extra)
     gt_vols = df_all.loc[df_all.true_dice.notna(), "volume"].unique()
@@ -190,6 +212,8 @@ def main():
     print(imp.head(10).round(3).to_string())
 
     if args.predict_all:
+        if args.features not in sets:
+            raise SystemExit(f"--features '{args.features}' needs the error-model scores: pass --extra")
         print(f"\n== Ranking every volume: {args.model} / {args.features}, trained on all {len(gt_vols)} GT volumes")
         predict_all(df_all, sets[args.features], models[args.model], Path(args.out))
 

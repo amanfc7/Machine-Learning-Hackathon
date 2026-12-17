@@ -33,17 +33,28 @@ The two 3D folders match the layout of the CRF branch, so `--data-dir data/cryoe
 | `features_3d.py` | Feature table with one row per 3D label, computed from the label alone (`--all` covers every volume). Features: fragments, object sizes, thickness, ring closure per slice, slice consistency, agreement | `results/features3d_*.csv` |
 | `learn_scorer_3d.py` | Evaluates each feature, trains a scorer on the 3D features with leave-one-volume-out testing, and with `--predict-all` writes the ranking CSVs for submission | `results/rankings_3d/` |
 | `error_model.py` | Small 2.5D U-Net. Input: image slices z−1, z, z+1 and the candidate label at z. Output: per-pixel probability that the label is wrong. Gives an estimated Dice per candidate for ranking, plus the error map. Runs on CPU or GPU. `--eval-only` reuses saved models, `--blank-image` replaces the image by plain grey (ablation test) | `results/error_model/<dataset>/` |
-| `remote_jupyter.py` | Runs code on the GPU Jupyter server through its API: `ping`, `sh`, `py`, `pyfile` (with `--args`, `--cwd`, and `--detach log` for background jobs that survive disconnects) and `put` (upload a file) | – |
+| `error_model.py --holdout final` | Trains the error model on all GT volumes, then scores every candidate of every volume (`scores_final.csv`). `--holdout maps --maps-for picks.csv` writes error maps for chosen candidates; GT volumes use their leave-one-out model so the maps can be validated honestly | `results/error_model/<dataset>/` |
+| `error_model_fibsem.py` | The same idea for FIB-SEM (2D, 5 classes as one-hot channels, horizontal flips only). 5-fold cross-validation over *scenes* (near-duplicate images clustered by thumbnail correlation > 0.8, 52 groups), `--final` for the held-back test set, `--predict DATA_CSV` ranks a new set without key.csv, `--maps-for` writes error maps | `results/error_model/fibsem/` |
+| `remote_jupyter.py` | Runs code on the GPU Jupyter server through its API: `ping`, `sh`, `py`, `pyfile` (with `--args`, `--cwd`, and `--detach log` for background jobs that survive disconnects), `put` (upload a file) and `get` (download a file, `--out`) | – |
 
 Commands to reproduce the 3D submission:
 
 ```
 python src/features_3d.py --root data/cryoet --min-obj 100 --all
 python src/features_3d.py --root data/placenta --min-obj 1000 --all
-python src/learn_scorer_3d.py results/features3d_cryoet_all.csv results/features3d_placenta_all.csv --predict-all
+# on the GPU server: leave-one-out models (validation) and the final model (all volumes)
+python src/error_model.py --root data/cryoet   --holdout all   --steps 3000 --batch 32 --pos-weight 2
+python src/error_model.py --root data/cryoet   --holdout final --steps 3000 --batch 32 --pos-weight 2
+python src/error_model.py --root data/placenta --holdout all   --steps 3000 --batch 32 --pos-weight 2
+python src/error_model.py --root data/placenta --holdout final --steps 3000 --batch 32 --pos-weight 2
+# locally, after fetching the four scores files with `remote_jupyter.py get`
+python src/learn_scorer_3d.py results/features3d_cryoet_all.csv results/features3d_placenta_all.csv \
+    --extra results/error_model/cryoet/scores_all.csv results/error_model/placenta/scores_all.csv \
+            results/error_model/cryoet/scores_final.csv results/error_model/placenta/scores_final.csv \
+    --predict-all --out results/rankings_3d_final
 ```
 
-The last command writes `submission_cryoet_rankings.csv` and `submission_placenta_rankings.csv`. As the organizers asked, each has a single `file` column, ranked best first within each volume. These current files come from the label scorer without the error model. Adding `--extra <scores csv>` includes the error model, but only once the error model has scored every volume (see open items).
+The last command writes `submission_cryoet_rankings.csv` (47 volumes) and `submission_placenta_rankings.csv` (20 volumes). As the organizers asked, each has a single `file` column, ranked best first within each volume. The model is gradient boosting on **error model + label features + comparison with the volume median, without agreement** (the default `--features`). With several `--extra` files the first one wins, so GT volumes get their leave-one-out error-model score and all other volumes the final model's score. `scores_<ds>.csv` also has `score_oof`: for GT volumes the score of a scorer fitted without that volume, used when the GT volumes validate anything downstream.
 
 ### Training on the GPU server
 
@@ -70,12 +81,15 @@ All numbers are the mean Spearman correlation between a score and the true Dice 
 | Error model with the image blanked (ablation) | – | 0.36 | – | – |
 | **Learned scorer + error model, no agreement** | – | 0.72–0.80 | 0.80–0.85 | **0.86** (gradient boosting; ground truth ranked 1st in 7 of 7) |
 | Learned scorer + agreement (+ error model) | – | 0.88 (0.89) | 0.71 (0.85) | 0.88 (0.87) |
+| **FIB-SEM error model** (5-fold CV over scenes) | 0.47 all 4 slots, 0.64 among models; finds proofread **30%**, ranks it last in only 15 of 169 | – | – | – |
+| FIB-SEM error model + agreement (rank average) | 0.54 all 4, 0.76 among models; finds proofread 28% | – | – | – |
 
 Where a range is given, it spans ridge and gradient boosting. The error map's voxel AUROC is 0.997 on CryoET and 0.96 on placenta, falling to 0.77 on CryoET with the image blanked. These values are flattered by the large, easy background.
 
 Main findings:
 
-- **Agreement does not identify the expert label.** It separates good from bad candidates but cannot pick the best one. The organizers also discourage it for 3D, because voting between damaged copies of the ground truth approximately recovers the ground truth.
+- **Agreement does not identify the expert label.** It separates good from bad candidates but cannot pick the best one. For 3D the organizers wrote that combining the predictions to approximate the ground truth is "at odds with the purpose of the challenge" (the real use case is a few predictions of different quality). **Decision: agreement is not used in the 3D submission.** It added about +0.07 on CryoET once the error model was in, nothing on placenta and nothing pooled (0.864 without, 0.854 with), and that gain comes from exactly the redundancy the organizers describe. It stays in the tables as a baseline.
+- **FIB-SEM: the error model does not beat agreement.** It finds the proofread label slightly more often (30% against 27%, within noise for 169 images) and almost never ranks it last, but orders the candidates worse (0.47 against 0.55). Combining the two does not help. The FIB-SEM candidates are independent models that differ from the expert by small, systematic boundary shifts, which is the hardest case for every method we tried. The error maps do carry signal there: near the class boundaries AUROC 0.81 and average precision 0.36, against a base error rate of 0.12.
 - **Single image or shape rules are weak and inconsistent.** Edge alignment works on one placenta volume and reverses on the other. Inspection showed that volume WL011 is low contrast and dominated by a crack or fold artefact.
 - **CryoET labels are membrane shells,** that is, rings in each slice. Every label is open at the top and bottom (missing wedge), and the predictions have more broken rings than the ground truth.
 - **The learned scorer without voxel voting matches agreement in the pooled 3D test (0.80).** It never saw ground-truth labels in training, yet it ranks the held-out ground truth above all predictions in 6 of 7 volumes. Caveat: its "comparison with the volume median" features (for example "labels more than is typical for this volume") are a mild, statistics-level form of consensus. Expect noise of about ±0.03 with only 7 volumes.
@@ -86,9 +100,7 @@ Main findings:
 
 ## 4. Open items
 
-- Ask the organizers whether the released 3D sample ground truth may be used for supervised training, as it may for FIB-SEM.
-- For the submission, train the final error model on all ground-truth volumes and score every volume (47 CryoET, 20 placenta). This needs all images on the server. Then rerun `learn_scorer_3d.py --predict-all --extra ...`.
-- Add fairer error-map measures: AUROC only near labelled structures, and average precision.
-- Build the FIB-SEM learned scorer. Supervised training on the proofread labels is allowed. Split by scene, not by batch: near-duplicate images cross the batch boundaries of `split_data.py`.
-- Combine with the CRF branch (`work/after-pull-changes-2026-12-16`). Its energy terms could become features here.
-- Prepare the deliverables: error maps, a review-priority strategy, the write-up and the video.
+- The organizers were asked whether the released 3D sample ground truth may be used for supervised training; no answer yet. If not, the GT-free fallback is `gtfree_qa.py` `agreement+image` on `agreement-baselines-v2` (CryoET 0.82), or an error model trained self-supervised on deliberately damaged labels.
+- Decide the FIB-SEM method for the held-back test set: agreement (better ordering) or the error model (finds the proofread label slightly more often).
+- Error maps, risk queue and review regions for our method live on branch `error-maps-and-triage` (review stage `src/review/triage_review.py` and the dashboard).
+- Write-up and video.

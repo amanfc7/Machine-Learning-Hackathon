@@ -18,6 +18,7 @@ Usage:
                                                        # same, as a background process on the server (survives disconnects)
     python src/remote_jupyter.py sh "nvidia-smi"      # run a shell command remotely
     python src/remote_jupyter.py put local.py --cwd hackathon   # upload a text file (same name) to the server
+    python src/remote_jupyter.py get hackathon/x.csv --out results/   # download a file
     python src/remote_jupyter.py restart | stop       # restart / shut down our kernel
 Options: --timeout SECONDS (default 600)
 """
@@ -124,11 +125,12 @@ class Remote:
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=["ping", "py", "pyfile", "put", "sh", "restart", "stop"])
+    p.add_argument("cmd", choices=["ping", "py", "pyfile", "put", "get", "sh", "restart", "stop"])
     p.add_argument("arg", nargs="?", default="")
     p.add_argument("--timeout", type=int, default=600)
     p.add_argument("--args", default="", help="command-line arguments for pyfile")
     p.add_argument("--cwd", default="", help="remote working directory (relative to home), created if missing")
+    p.add_argument("--out", default="", help="get: local destination (file or directory)")
     p.add_argument("--detach", default="", help="pyfile: run as a background process, log to this file (in --cwd)")
     a = p.parse_args()
     r = Remote()
@@ -150,6 +152,19 @@ def main():
             r.api("DELETE", f"api/kernels/{kid}")
         STATE.unlink(missing_ok=True)
         print("kernel stopped" if kid else "no kernel of ours running")
+        return
+    if a.cmd == "get":  # download a file (path relative to the Jupyter root, e.g. hackathon/x.csv)
+        import base64
+        r2 = requests.get(r.base + "api/contents/" + a.arg.lstrip("/"), headers=r.headers,
+                          params={"content": 1, "format": "base64", "type": "file"}, timeout=a.timeout)
+        if r2.status_code >= 400:
+            sys.exit(f"get {a.arg} -> HTTP {r2.status_code}: {r2.text[:200]}")
+        dst = Path(a.out or Path(a.arg).name)
+        if dst.is_dir():
+            dst = dst / Path(a.arg).name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(base64.b64decode(r2.json()["content"]))
+        print(f"downloaded {a.arg} -> {dst} ({dst.stat().st_size / 1e6:.1f} MB)")
         return
     if a.cmd == "put":
         src = Path(a.arg).read_text(encoding="utf-8")
