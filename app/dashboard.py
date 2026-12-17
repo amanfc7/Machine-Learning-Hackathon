@@ -204,35 +204,58 @@ class TriageDashboard:
 
 @st.cache_data(show_spinner=False, max_entries=2)
 def load_case(results_dir: str, data_dir: str, volume_id: str):
-    entry = next(item for item in discover_cryoet_volumes(data_dir) if item.volume_id == volume_id)
-    image = normalize_volume(read_volume(entry.image_path))
+    """Image, selected candidate, optional GT and heatmap for one volume.
+
+    Works for any 3D dataset laid out as image/, segmentations/, sample_groundtruth/ and for
+    any method whose results directory has candidate_rankings.csv (columns volume_id,
+    candidate_id, file, rank) and error_maps/<volume>_heatmap.(mrc|tif).
+    """
+    root = Path(data_dir)
+    image_path = next((root / "image").glob(f"{volume_id}.tif*"), None)
+    if image_path is None:
+        raise FileNotFoundError(f"No image for {volume_id} under {root / 'image'}")
+    image = normalize_volume(read_volume(image_path))
     rankings = pd.read_csv(Path(results_dir) / "candidate_rankings.csv", dtype={"candidate_id": str})
     group = rankings[rankings["volume_id"] == volume_id].sort_values("rank")
     if group.empty:
         raise ValueError(f"No candidate rankings found for {volume_id}.")
-    best_candidate = str(group.iloc[0]["candidate_id"])
-    prediction_path = dict(entry.predictions)[best_candidate]
-    mask = load_binary_mask(prediction_path, image.shape)
-    reference = (load_binary_mask(entry.ground_truth_path, image.shape)
-                 if entry.ground_truth_path is not None else None)
-    heatmap_path = Path(results_dir) / "error_maps" / f"{volume_id}_heatmap.mrc"
-    heatmap = read_volume(heatmap_path).astype(np.float32) if heatmap_path.is_file() else None
+    best_file = Path(str(group.iloc[0]["file"])).name
+    mask = load_binary_mask(root / "segmentations" / best_file, image.shape)
+    gt_path = next((root / "sample_groundtruth").glob(f"{volume_id}_gt.tif*"), None)
+    reference = load_binary_mask(gt_path, image.shape) if gt_path is not None else None
+    heatmap = None
+    for suffix in (".mrc", ".tif"):
+        heatmap_path = Path(results_dir) / "error_maps" / f"{volume_id}_heatmap{suffix}"
+        if heatmap_path.is_file():
+            heatmap = read_volume(heatmap_path).astype(np.float32)
+            if heatmap.max() > 1.0:  # uint8 export (0-255)
+                heatmap /= 255.0
+            break
     return image, mask, reference, heatmap, group
 
 
+def heatmap_slice(heatmap: np.ndarray, z: int, shape: tuple[int, int, int]) -> np.ndarray:
+    """Slice z of a heatmap that may be exported block-downsampled, back at image resolution."""
+    factor = max(1, int(round(shape[0] / heatmap.shape[0])))
+    plane = heatmap[min(z // factor, heatmap.shape[0] - 1)]
+    fy, fx = (max(1, int(round(n / m))) for n, m in zip(shape[1:], plane.shape))
+    return np.repeat(np.repeat(plane, fy, axis=0), fx, axis=1)[:shape[1], :shape[2]]
+
+
 def main() -> None:
-    st.set_page_config(page_title="CRF-QA Triage", layout="wide")
-    st.title("CryoET CRF-QA Triage")
+    st.set_page_config(page_title="Segmentation QA triage", layout="wide")
+    st.title("Segmentation QA triage")
 
     with st.sidebar:
         st.header("Review queue")
         results_dir = Path(st.text_input("Results directory", "results/cryoet_crfqa"))
-        data_dir = Path(st.text_input("CryoET data directory", "data/CryoET_Synaptic_Vesicle"))
+        data_dir = Path(st.text_input("Data directory (image/, segmentations/)", "data/cryoet"))
 
     required = (results_dir / "triage_queue.csv", results_dir / "candidate_rankings.csv",
                 results_dir / "evaluation_summary.json")
     if not all(path.is_file() for path in required):
-        st.error("Run the CRF-QA pipeline first, then point the dashboard at its results directory.")
+        st.error("Run the CRF-QA pipeline or the review stage (src/review/triage_review.py) first, "
+                 "then point the dashboard at its results directory.")
         st.stop()
 
     triage = pd.read_csv(required[0])
@@ -293,7 +316,7 @@ def main() -> None:
         axis.imshow(slice_image, cmap="gray", vmin=np.percentile(slice_image, 1),
                     vmax=np.percentile(slice_image, 99))
         if show_heatmap and heatmap is not None:
-            axis.imshow(heatmap[z], cmap=HEAT, vmin=0, vmax=1, alpha=0.65)
+            axis.imshow(heatmap_slice(heatmap, z, image.shape), cmap=HEAT, vmin=0, vmax=1, alpha=0.65)
         if show_prediction and mask[z].any():
             axis.contour(mask[z], levels=[0.5], colors=[SERIES[0]], linewidths=0.9)
         if show_reference and reference is not None and reference[z].any():
@@ -315,29 +338,45 @@ def main() -> None:
         st.metric("Review priority", f"{int(row['review_priority'])} / {len(triage)}")
         st.metric("Risk score", f"{row['risk_score']:+.3f}")
         metric_columns = st.columns(2)
-        metric_columns[0].metric("Energy variance", f"{row['energy_variance']:.3f}")
-        metric_columns[1].metric("Minimum energy", f"{row['minimum_energy']:+.3f}")
+        if "energy_variance" in row:  # CRF-QA results
+            metric_columns[0].metric("Energy variance", f"{row['energy_variance']:.3f}")
+            metric_columns[1].metric("Minimum energy", f"{row['minimum_energy']:+.3f}")
+        else:  # external method via the review stage
+            if pd.notna(row.get("est_dice_selected", np.nan)):
+                metric_columns[0].metric("Estimated Dice of pick", f"{row['est_dice_selected']:.3f}")
+            if pd.notna(row.get("score_margin", np.nan)):
+                metric_columns[1].metric("Score margin to #2", f"{row['score_margin']:.4f}")
+        if pd.notna(row.get("true_dice_selected", np.nan)):
+            st.caption(f"Validation only: true Dice of the pick {row['true_dice_selected']:.3f}")
         st.caption(f"Volume shape (z, y, x): {image.shape}  |  Best candidate: {group.iloc[0]['candidate_id']}")
 
-        features = group[[f"phi_{term}" for term in TERM_NAMES]].to_numpy()
-        contributions = standardize_within_volume(features) * np.asarray(
-            [summary["term_weights"][term] for term in TERM_NAMES]
-        )
+        phi_columns = [f"phi_{term}" for term in TERM_NAMES]
         y_positions = np.arange(len(group))[::-1]
-        positive, negative = np.zeros(len(group)), np.zeros(len(group))
+        labels_y = [f"#{rank}  {candidate}" for rank, candidate in zip(group["rank"], group["candidate_id"])]
         energy_figure, energy_axis = plt.subplots(figsize=(7, 4.5))
-        for term_index, term in enumerate(TERM_NAMES):
-            values = contributions[:, term_index]
-            energy_axis.barh(y_positions, values, left=np.where(values >= 0, positive, negative),
-                             color=TERM_COLORS[term], edgecolor="white", height=0.7, label=term)
-            positive += np.maximum(values, 0)
-            negative += np.minimum(values, 0)
-        energy_axis.scatter(contributions.sum(axis=1), y_positions, marker="|", s=120, color=TEXT, zorder=3)
-        energy_axis.set_yticks(y_positions, [f"#{rank}  {candidate}" for rank, candidate in
-                                             zip(group["rank"], group["candidate_id"])], fontsize=8)
-        energy_axis.axvline(0, color="#666666", linewidth=0.8)
-        energy_axis.legend(fontsize=8, ncol=2, loc="lower right")
-        energy_axis.set_title("Candidate energy contributions (lower is better)")
+        if all(column in group for column in phi_columns):
+            features = group[phi_columns].to_numpy()
+            contributions = standardize_within_volume(features) * np.asarray(
+                [summary["term_weights"][term] for term in TERM_NAMES]
+            )
+            positive, negative = np.zeros(len(group)), np.zeros(len(group))
+            for term_index, term in enumerate(TERM_NAMES):
+                values = contributions[:, term_index]
+                energy_axis.barh(y_positions, values, left=np.where(values >= 0, positive, negative),
+                                 color=TERM_COLORS[term], edgecolor="white", height=0.7, label=term)
+                positive += np.maximum(values, 0)
+                negative += np.minimum(values, 0)
+            energy_axis.scatter(contributions.sum(axis=1), y_positions, marker="|", s=120, color=TEXT, zorder=3)
+            energy_axis.axvline(0, color="#666666", linewidth=0.8)
+            energy_axis.legend(fontsize=8, ncol=2, loc="lower right")
+            energy_axis.set_title("Candidate energy contributions (lower is better)")
+        else:
+            column = "est_dice" if "est_dice" in group and group["est_dice"].notna().all() else "score"
+            energy_axis.barh(y_positions, group[column].to_numpy(), color=SERIES[0], height=0.7)
+            low = float(group[column].min())
+            energy_axis.set_xlim(low - 0.1 * (float(group[column].max()) - low + 1e-9), None)
+            energy_axis.set_title(f"Candidates by rank ({column}, higher is better)")
+        energy_axis.set_yticks(y_positions, labels_y, fontsize=8)
         energy_figure.tight_layout()
         st.pyplot(energy_figure, width="stretch")
         plt.close(energy_figure)
