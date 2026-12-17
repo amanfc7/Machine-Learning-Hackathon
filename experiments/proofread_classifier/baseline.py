@@ -28,7 +28,7 @@ from xgboost import XGBClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from train_cnn import metrics
+from metrics import metrics
 
 TERMS = ["agreement", "fg_frac", "lone_frac", "lone_blob_share", "lone_blobs_mpx",
          "boundary_density", "roughness", "frag_mpx", "holes_mpx"]
