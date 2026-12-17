@@ -1,0 +1,17 @@
+[project]
+name = "ml-hackathon-label-scorer"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "e12537785", email = "e12537785@student.tuwien.ac.at" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+ml-hackathon-label-scorer = "ml_hackathon_label_scorer:main"
+
+[build-system]
+requires = ["uv_build>=0.12.24,<0.13.0"]
+build-backend = "uv_build"

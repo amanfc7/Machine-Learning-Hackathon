@@ -68,3 +68,7 @@ htmlcov/
 build/
 dist/
 *.egg-info/
+
+# REMOTE GPU SERVER (token lives only in the .local file)
+.jupyter_remote_state
+.jupyter_remote.local
