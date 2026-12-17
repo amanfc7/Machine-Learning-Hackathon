@@ -361,8 +361,6 @@ Separate Isolation Forest models are used for CryoET and placenta.
 
 This avoids assuming that feature distributions and anomaly patterns are identical across two substantially different microscopy modalities.
 
-The model configurations are selected independently using ranking stability experiments.
-
 ---
 
 ## 5. Hyperparameter Experiments and Model Selection
@@ -796,11 +794,15 @@ The plots are saved in:
 
 `results/plots/`
 
+The images below are embedded directly from the repository so that they appear when viewing this README on GitHub.
+
 These visualizations provide complementary views of the assessor's behaviour. They do not use ground-truth annotations and should not be interpreted as direct measurements of segmentation accuracy.
 
 ### 8.1 Plot 1 – Selected Model Ranking Stability
 
 **File:** `01_selected_model_ranking_stability.png`
+
+![Selected Model Ranking Stability](results/plots/01_selected_model_ranking_stability.png)
 
 This plot compares the ranking-stability results of the selected CryoET and placenta configurations.
 
@@ -831,6 +833,8 @@ It is important to remember that this measures agreement between configurations,
 
 **File:** `02_hyperparameter_stability_comparison.png`
 
+![Hyperparameter Stability Comparison](results/plots/02_hyperparameter_stability_comparison.png)
+
 This plot shows the distribution of each of the five ranking-stability metrics across all evaluated hyperparameter configurations.
 
 The distributions are displayed separately for CryoET and placenta.
@@ -852,6 +856,8 @@ This visualization supports the hyperparameter-selection procedure by showing th
 ### 8.3 Plot 3 – Global Review-Risk Comparison
 
 **File:** `03_global_review_risk_comparison.png`
+
+![Global Review-Risk Comparison](results/plots/03_global_review_risk_comparison.png)
 
 This plot compares the distributions of combined global review-risk scores for CryoET and placenta.
 
@@ -880,6 +886,8 @@ This plot does not show the actual error rate or the number of incorrect segment
 
 **File:** `04_spatial_review_risk_heatmaps.png`
 
+![Spatial Review-Risk Heatmaps](results/plots/04_spatial_review_risk_heatmaps.png)
+
 This plot displays spatial heatmaps for representative high-risk predictions from CryoET and placenta.
 
 For each dataset, the visualization selects the prediction with the highest mean combined spatial risk and displays its highest-risk spatial slice.
@@ -904,6 +912,8 @@ The spatial risk values are estimated indicators and have not been verified agai
 ### 8.5 Plot 5 – Spatial Feature Comparison
 
 **File:** `05_spatial_feature_comparison.png`
+
+![Spatial Feature Comparison](results/plots/05_spatial_feature_comparison.png)
 
 This plot compares the five underlying spatial indicators for CryoET and placenta:
 
