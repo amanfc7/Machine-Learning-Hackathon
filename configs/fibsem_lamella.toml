@@ -1,0 +1,40 @@
+# CRF-QA configuration for the 2D cryo-pFIB-SEM lamella-milling dataset (Zenodo 24786597).
+# 169 images (1024 x 1536), 4 anonymous label slots A-D per image (3 models + 1 proofread),
+# multi-class labels: 4 = milled trench, 2 = lamella, 1 = band below the lamella, 3 = small regions.
+# key.csv (which slot is proofread) is read ONLY by the validation stage.
+
+[data]
+dataset = "fibsem"
+root = "data/FIBSEM_Lamella_Milling"
+record_id = "24786597"
+remote_files = ["data.csv", "key.csv"]
+remote_zip = "data.zip"
+remote_members = "\\.tif$"
+zip_subdir = "raw"
+
+[preprocess]
+clip_percentiles = [1.0, 99.0]
+smoothing_sigma_zyx = [0.0, 1.0, 1.0]      # 2D image stored as depth 1
+
+[energy]
+axis_weights_zyx = [1.0, 1.0, 1.0]
+term_weights = [0.25, 0.25, 0.25, 0.25]    # fixed, not learned
+edge_sigma_scale = 1.0
+core_agreement = 0.8
+gmm_components = 2
+boundary_moves = "in_plane"
+physics = "lamella"                        # layout prior on the full label map
+small_component_voxels = 64                # speckle: regions smaller than 8x8 px
+layout_above = [[2, 1]]                    # the lamella lies above the band beneath it
+
+[spatial]
+mean_field_updates = 5
+mean_field_sigma_zyx = [0.0, 1.5, 1.5]
+mean_field_strength = 2.0
+edge_weight = 0.5
+
+[triage]
+risk_lambda = 1.0
+roi_window_zyx = [1, 128, 128]
+roi_count = 3
+roi_downsample = 4

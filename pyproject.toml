@@ -1,17 +1,28 @@
 [project]
-name = "ml-hackathon-label-scorer"
+name = "machine-learning-hackathon"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
-authors = [
-    { name = "e12537785", email = "e12537785@student.tuwien.ac.at" }
+requires-python = ">=3.11"
+dependencies = [
+    # core
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "scipy>=1.11",
+    "scikit-learn>=1.4",
+    "scikit-image>=0.22",
+    "joblib>=1.3",
+    "tifffile>=2024.2.12",
+    "imagecodecs>=2024.1.1",
+    "mrcfile>=1.5.4",
+    "pillow>=10.0",
+    "matplotlib>=3.8",
+    "tqdm>=4.66",
+    # data download and the remote GPU runner
+    "requests>=2.31",
+    "remotezip>=0.12",
+    "websocket-client>=1.7",
+    # learned models (error model, proofread classifier experiments)
+    "torch>=2.2",
+    "torchvision>=0.17",
+    # review dashboard
+    "streamlit>=1.40.0",
 ]
-requires-python = ">=3.12"
-dependencies = []
-
-[project.scripts]
-ml-hackathon-label-scorer = "ml_hackathon_label_scorer:main"
-
-[build-system]
-requires = ["uv_build>=0.12.24,<0.13.0"]
-build-backend = "uv_build"

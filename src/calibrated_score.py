@@ -35,6 +35,9 @@ Usage:
   python src/calibrated_score.py --dataset cryoet
   python src/calibrated_score.py --dataset placenta
   python src/calibrated_score.py --dataset fibsem
+  # held-back test set: terms for the new data.csv, then apply the saved signs (no key.csv needed)
+  python src/fibsem_submission.py --data <test>/data.csv --root <test> --out results/gtfree/fibsem_test
+  python src/calibrated_score.py --dataset fibsem --apply results/gtfree/fibsem_test/terms_fibsem.csv
 Output: results/calibrated/<ds>/{calibration.json, cv_per_group.csv,
         scores_<ds>.csv, submission_<ds>_rankings.csv}
 """
@@ -160,10 +163,26 @@ def main():
     p.add_argument("--gtfree-dir", default="results/gtfree")
     p.add_argument("--fibsem-root", default="data/fibsem")
     p.add_argument("--out", default="results/calibrated")
+    p.add_argument("--apply", default=None, metavar="TERMS_CSV",
+                   help="score a NEW set (e.g. the held-back FIB-SEM test images) with the signs saved in "
+                        "<out>/<ds>/calibration.json; reads no GT. TERMS_CSV: terms_fibsem.csv written by "
+                        "fibsem_submission.py for the new data.csv (3D: eval_terms_with_dice.csv or terms.csv)")
     a = p.parse_args()
     ds, terms = a.dataset, TERMS[a.dataset]
     out = Path(a.out) / ds
     out.mkdir(parents=True, exist_ok=True)
+    if a.apply:
+        info = json.load(open(out / "calibration.json"))["calibration"]
+        df = pd.read_csv(a.apply).rename(columns={"image_id": "group", "volume": "group", "label": "file"})
+        df = add_z(df, terms)
+        df["Q"] = score(df, info)
+        df["rank_in_group"] = df.groupby("group").Q.rank(ascending=False, method="first").astype(int)
+        df = df.sort_values(["group", "rank_in_group"], kind="stable")
+        dst = out / f"submission_{ds}_rankings_applied.csv"
+        df[["file"]].to_csv(dst, index=False)
+        used = {t: v["sign"] for t, v in info.items() if v["sign"]}
+        print(f"Scored {df.group.nunique()} groups with saved signs {used} -> {dst}")
+        return
     df, folds = load(ds, a.gtfree_dir, a.fibsem_root)
     df = add_z(df, terms)
 

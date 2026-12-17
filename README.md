@@ -1,385 +1,107 @@
-# Machine-Learning-Hackathon
+# Segmentation Quality Assessment Without Ground Truth
 
-Repository for the Machine Learning for Microscopy Hackathon (2026)
+Machine Learning for Microscopy Hackathon 2026, challenge 1.8 ([problem statement](docs/PROBLEM_STATEMENT.md)).
 
-## Project Overview
+**Task:** for each image or volume, rank the candidate segmentations by quality, show where each is probably wrong, and say what an expert should review first, all without ground truth (GT) at inference time.
 
-This project develops an unsupervised framework for assessing microscopy segmentation quality without requiring ground-truth annotations during development.
+Datasets:
+- **CryoET** synaptic vesicles: 47 volumes, 8 candidates each, GT for 5.
+- **Placenta** synchrotron CT: 20 volumes, 10 candidates each, GT for 2.
+- **FIB-SEM** lamella milling: 169 images, 4 labels each, one of which is the expert-proofread label (`key.csv`). A further 169 images are held back for judging.
 
-The system evaluates predicted segmentation masks using image-derived features, prediction disagreement, unsupervised anomaly detection, and spatial quality indicators.
+This branch merges all of the team's work. Four approaches were built, and the best one was **selected per dataset by held-out validation**. The others are kept, documented and compared below.
 
-The objective is to:
+## 1. Selected approach per dataset and objective
 
-- Estimate the relative quality of segmentation predictions.
-- Rank predictions within each tomogram.
-- Identify suspicious spatial regions.
-- Prioritize predictions and regions for expert review.
+| Objective | Dataset | Selected method | Held-out result | Best alternative |
+|---|---|---|---|---|
+| Ranking | CryoET | **Q**: equal-weight sum of agreement, edge and appearance terms. GT decides only each term's sign | Spearman **0.867**, top-1 3/5, regret 0.005 | learned scorer + error model, no agreement: 0.81–0.83 |
+| Ranking | Placenta | **Learned scorer + error model** (no agreement) | Spearman **0.80–0.95**, top-1 1–2 of 2 | agreement 0.756, Q 0.640 |
+| Ranking | FIB-SEM | **Q**: agreement plus label-only shape terms (foreground share, roughness, fragments, holes) | proofread label ranked 1st **37.9%** (chance 25%), mean rank 1.96 | error model 30.2%, agreement 27.2% |
+| Error maps | all | **Error model**: per-pixel probability that the label is wrong, from image + label | average precision near boundaries 0.93 / 0.69 / 0.29 (CryoET / placenta / FIB-SEM) | candidate disagreement 0.95 / 0.59 / 0.68 |
+| Review strategy | all | **Review stage + dashboard**: risk queue, top-3 regions per volume | top-3 regions hold 41% / 8% / 34% of the errors in about 3% of the volume | – |
 
-**Core principle:** Ground-truth annotations are reserved exclusively for final evaluation. They are not used for feature extraction, normalization, model training, hyperparameter selection, or quality scoring.
+All numbers are held out: leave-one-volume-out for 3D; for FIB-SEM, grouped cross-validation by acquisition batch (Q) or by scene (error model). With 5 and 2 GT volumes, expect noise of at least ±0.03 on the 3D numbers. Full tables are in [docs/REVIEW_STAGE.md](docs/REVIEW_STAGE.md), [docs/changelog-gtfree.md](docs/changelog-gtfree.md) and [docs/agreement-baselines.md](docs/agreement-baselines.md).
 
----
+**Submission files** are in [submissions/](submissions/). Each has a single `file` column, best first within each volume.
+- `submission_cryoet_rankings.csv` (Q)
+- `submission_placenta_rankings.csv` (learned scorer + error model)
+- `submission_fibsem_rankings_devset.csv` (Q on the 169 released images; the held-back set is scored with the commands in section 3)
+- `alternatives/`: CryoET without agreement (learned scorer + error model) and placenta with Q
 
-## 1. Datasets
+### How GT is used
 
-| Dataset | Original images | Predictions | Ground truth held out |
-|---|---:|---:|---:|
-| CryoET – Synaptic vesicles | 47 | 376 | 5 |
-| Placenta – Synchrotron CT | 20 | 200 | 2 |
-| FIB-SEM – Lamella milling | 169 | 0 assessed | 169 |
-| **Total** | **236** | **576** | **176** |
-
-FIB-SEM contains multiclass masks, whereas CryoET and placenta contain binary predictions. FIB-SEM predictions were not included in the current assessor because the proofread masks could not safely be separated from model predictions without using the restricted reference mapping.
-
-### Data sources
-
-- CryoET: [Zenodo 24830753](https://zenodo.org/records/24830753)
-- Placenta: [Zenodo 24831145](https://zenodo.org/records/24831145)
-- FIB-SEM: [Zenodo 24786597](https://zenodo.org/records/24786597)
-
----
-
-## 2. Project Pipeline
-
-The project is organized into the following stages.
-
-| Stage | Module | Purpose |
+| Method | GT use | At inference |
 |---|---|---|
-| 1. Data loading | `src/data_loader.py` | Downloads and indexes datasets and prediction files. |
-| 2. Preprocessing | `src/full_preprocessing.py` | Normalizes original images and preserves prediction masks unchanged. |
-| 3. Feature extraction | `src/feature_extraction.py` | Extracts quantitative image and segmentation features. |
-| 4. Feature validation | `src/feature_validation.py` | Checks feature quality and consistency. |
-| 5. Feature normalization | `src/feature_normalization.py` | Normalizes features for subsequent analysis. |
-| 6. Unsupervised modelling | `src/unsupervised_model.py` | Compares Isolation Forest configurations and generates estimated review-risk scores. |
-| 7. Quality assessment | `src/quality_assessment.py` | Calculates spatial quality indicators, regional risk scores, and review priorities. |
+| Q | decides only each term's direction (+, − or dropped) on the GT groups | none |
+| Learned scorer + error model | trains a small U-Net and a gradient-boosting ranker on the GT volumes (5 + 2) | none |
+| Review stage | none in `run`; `validate` reads GT for checking only | none |
 
-`main.py` orchestrates the initial data-loading and preprocessing pipeline.
+The organizers' Q&A explicitly allows supervised training for FIB-SEM if inference needs no GT. For the 3D sample GT we asked and have no answer yet. Methods that use no GT at all are kept as fallbacks: agreement + image terms (CryoET 0.82) and CRF-QA.
 
-### Stage 1 – Data loading
+### Caveats
 
-The datasets were downloaded and indexed without using proofread annotations as development inputs.
+- **CryoET's Q includes agreement** (mean Dice against the other candidates). The organizers noted that combining the predictions to approximate the GT goes against the challenge's purpose, because the 3D candidates are degraded copies of one GT. Without agreement, the best CryoET method is the learned scorer + error model (`submissions/alternatives/`).
+- **On FIB-SEM no method finds the expert label reliably.** The candidates are independent models that differ from the expert by thin, systematic boundary shifts. The proofread label tends to have less foreground, smoother boundaries and fewer fragments, which is what Q uses.
+- **Risk ordering across volumes is not validated.** On FIB-SEM, the only dataset with enough GT to test it, the risk score is close to random (Spearman −0.01). Within a volume, ranking and error maps work. Comparing quality between volumes does not yet.
 
-For FIB-SEM, only the original images were indexed. The restricted `key.csv` mapping was not used to identify proofread masks.
+## 2. Repository map
 
-### Stage 2 – Preprocessing
+| Part | Where | Docs |
+|---|---|---|
+| Learned scorer, error model (3D and FIB-SEM), agreement baselines, remote GPU runner | `src/learn_scorer_3d.py`, `src/features_3d.py`, `src/error_model.py`, `src/error_model_fibsem.py`, `src/evaluate_*.py`, `src/remote_jupyter.py` | [docs/agreement-baselines.md](docs/agreement-baselines.md) |
+| GT-free terms and the calibrated score Q | `src/gtfree_qa.py`, `src/fibsem_submission.py`, `src/calibrated_score.py`, `experiments/proofread_classifier/` | [docs/changelog-gtfree.md](docs/changelog-gtfree.md), [docs/pipeline.md](docs/pipeline.md) |
+| CRF-QA (energy terms, maps, triage) | `src/crfqa/`, `configs/`, `tests/` | [docs/CRFQA_README.md](docs/CRFQA_README.md), [docs/CRFQA_CryoET.md](docs/CRFQA_CryoET.md), [docs/CRFQA_Datasets.md](docs/CRFQA_Datasets.md) |
+| Review stage and dashboard | `src/review/triage_review.py`, `app/dashboard.py` | [docs/REVIEW_STAGE.md](docs/REVIEW_STAGE.md) |
+| Preprocessing, feature extraction, isolation-forest assessor | `main.py`, `src/data_loader.py`, `src/full_preprocessing.py`, `src/feature_*.py`, `src/unsupervised_model.py`, `src/quality_assessment.py` | [docs/isolation_forest_pipeline.md](docs/isolation_forest_pipeline.md) |
 
-Original microscopy images were normalized using image-specific intensity percentiles and saved as uint16 TIFF files.
+## 3. Reproducing the selected results
 
-Prediction masks were preserved without smoothing, denoising, morphological operations, resizing, or other modifications.
-
-**Preprocessing results:**
-
-| Dataset | Original images | Predictions processed | Failed records |
-|---|---:|---:|---:|
-| CryoET | 47 | 376 | 0 |
-| Placenta | 20 | 200 | 0 |
-| FIB-SEM | 169 | 0 | 0 |
-| **Total** | **236** | **576** | **0** |
-
-All 812 preprocessing records passed validation.
-
-### Stage 3 – Feature extraction and normalization
-
-Quantitative features were extracted from original images and predicted segmentations.
-
-The feature families include:
-
-- Foreground occupancy and segmentation proportions.
-- Connected-component and object characteristics.
-- Boundary and geometric characteristics.
-- Image intensity and texture information.
-- Inter-prediction disagreement.
-
-Features were normalized independently of ground-truth annotations.
-
-### Stage 4 – Unsupervised modelling
-
-Separate Isolation Forest models were developed for CryoET and placenta.
-
-The model comparison used multiple configurations of:
-
-- Number of trees (`n_estimators`).
-- Samples per tree (`max_samples`).
-- Feature subsampling (`max_features`).
-- Bootstrap sampling.
-- Random seeds.
-
-The final estimated review-risk score combines three components:
-
-| Component | Weight |
-|---|---:|
-| Isolation Forest anomaly score | 50% |
-| Robust feature anomaly | 30% |
-| Prediction disagreement | 20% |
-
-Higher scores indicate greater estimated review risk, not necessarily incorrect segmentation.
-
-### Stage 5 – Spatial quality assessment
-
-Each prediction is divided into spatial regions. Five indicators are calculated:
-
-1. Prediction disagreement.
-2. Boundary-gradient support.
-3. Foreground occupancy.
-4. Component density.
-5. Boundary irregularity.
-
-The five spatial indicators contribute equally to the spatial review-risk score. Global and spatial review-risk scores are combined with equal weighting.
-
-Spatial maps are saved for identifying suspicious regions and prioritizing expert inspection.
-
----
-
-## 3. Important Results
-
-### 3.1 Hyperparameter stability
-
-The following values are from the selected configurations in the completed experiments. They measure agreement between model configurations, not agreement with ground truth.
-
-| Ranking stability metric | CryoET | Placenta |
-|---|---:|---:|
-| Spearman correlation | 0.9606 | 0.9769 |
-| Top-3 Jaccard | 0.9131 | 0.9347 |
-| Kendall's Tau | Pending recalculation | Pending recalculation |
-| Symmetric NDCG@3 | Pending recalculation | Pending recalculation |
-| Normalized rank displacement | Pending recalculation | Pending recalculation |
-
-High Spearman and Top-3 Jaccard values indicate that the prediction rankings were relatively stable across tested configurations.
-
-### 3.2 Selected Isolation Forest configurations
-
-| Parameter | CryoET | Placenta |
-|---|---:|---:|
-| Number of trees | 500 | 500 |
-| Max samples | 0.5 | 128 |
-| Max features | 0.5 | 0.75 |
-| Bootstrap | True | True |
-| Random seed | 21 | 42 |
-
-These configurations were selected using unsupervised ranking stability and agreement.
-
-### 3.3 Spatial feature results
-
-The following are mean raw feature values across assessed spatial regions. They are not final quality scores, and their scales should not be compared directly between datasets.
-
-| Spatial indicator | CryoET | Placenta |
-|---|---:|---:|
-| Prediction disagreement | 0.0087 | 0.1807 |
-| Boundary-gradient support | 0.0444 | 0.0589 |
-| Foreground occupancy | 0.0167 | 0.3921 |
-| Component density | 0.0001 | 0.0004 |
-| Boundary irregularity | 0.2113 | 0.1134 |
-
-### 3.4 Overall assessment
-
-| Result | CryoET | Placenta |
-|---|---:|---:|
-| Predictions assessed | 376 | 200 |
-| Tomograms assessed | 47 | 20 |
-| Spatial regions assessed | 96,256 | 102,400 |
-| Mean combined review risk | 50.07 | 50.13 |
-
-**Total:** 576 predictions and 198,656 spatial regions assessed.
-
----
-
-## 4. Important Figures and Visualizations
-
-Five figures are generated from the completed hyperparameter experiments and spatial assessment results. They provide a visual summary of model stability, spatial characteristics, prediction risk, and expert-review priorities.
-
-All figures are saved as high-resolution PNG files in `results/plots/`.
-
-### Figure 1 – Hyperparameter Ranking Stability
-
-![Hyperparameter Ranking Stability](results/plots/01_ranking_stability.png)
-
-Compares the selected configurations using three currently available ranking agreement metrics:
-
-- Spearman correlation.
-- Top-3 Jaccard.
-- Top-1 Jaccard.
-
-Higher values indicate greater agreement between model configurations. The figure helps demonstrate the stability of prediction rankings across different hyperparameter settings.
-
-### Figure 2 – Spatial Feature Comparison
-
-![Spatial Feature Comparison](results/plots/02_spatial_feature_comparison.png)
-
-Compares the five extracted spatial indicators between CryoET and placenta:
-
-- Prediction disagreement.
-- Boundary-gradient support.
-- Foreground occupancy.
-- Component density.
-- Boundary irregularity.
-
-Separate axes are used for each dataset because the raw feature values have different numerical scales. These are feature summaries rather than final quality scores.
-
-### Figure 3 – Distribution of Estimated Review Risk
-
-![Review Risk Distribution](results/plots/03_review_risk_distribution.png)
-
-Shows the distribution of combined review-risk scores across all assessed predictions.
-
-This visualization illustrates how predictions are distributed across the estimated review-risk range and helps identify datasets with wider variation in review priorities.
-
-Higher values indicate greater estimated review risk.
-
-### Figure 4 – Spatial Review-Risk Heatmaps
-
-![Spatial Review Risk Heatmaps](results/plots/04_spatial_risk_heatmaps.png)
-
-Displays representative spatial risk maps for CryoET and placenta.
-
-The figure selects a prediction with high mean regional risk and displays its highest-risk spatial slice.
-
-- Darker and brighter regions represent different levels of estimated spatial review risk according to the color scale.
-- Higher-risk regions can be prioritized for expert inspection.
-- Each displayed map is a 2D slice from a spatially assessed volume, not the complete 3D tomogram.
-
-### Figure 5 – Prediction Review-Priority Rankings
-
-![Prediction Review Priority Rankings](results/plots/05_prediction_review_rankings.png)
-
-Shows the relationship between combined review-risk scores and within-tomogram review-priority ranks for representative CryoET and placenta samples.
-
-This demonstrates how predictions are ordered for expert review within individual tomograms rather than relying only on a global ranking across datasets.
-
-### Generating the figures
-
-The figures are generated using:
+Data layout: `data/cryoet/` and `data/placenta/` with `image/`, `segmentations/` and `sample_groundtruth/`; `data/fibsem/` with `data.csv`, `key.csv` and the images. See [docs/agreement-baselines.md](docs/agreement-baselines.md) §1 for downloading. The U-Net training ran on a T4 GPU (about 6 minutes per model).
 
 ```bash
-python src/generate_plots.py
+# CryoET and FIB-SEM: Q
+python src/gtfree_qa.py score    --root data/cryoet --preset cryoet --workers 16
+python src/gtfree_qa.py evaluate --root data/cryoet --preset cryoet
+python src/calibrated_score.py --dataset cryoet
+python src/fibsem_submission.py --data data/fibsem/data.csv --root data/fibsem
+python src/calibrated_score.py --dataset fibsem
+#   held-back FIB-SEM test set (no key.csv needed): terms, then the saved signs
+python src/fibsem_submission.py --data <test>/data.csv --root <test> --out results/gtfree/fibsem_test
+python src/calibrated_score.py --dataset fibsem --apply results/gtfree/fibsem_test/terms_fibsem.csv
+
+# Placenta: learned scorer + error model (the commands also cover CryoET)
+python src/features_3d.py --root data/placenta --min-obj 1000 --all
+python src/features_3d.py --root data/cryoet   --min-obj 100  --all
+python src/error_model.py --root data/placenta --holdout all   --steps 3000 --batch 32 --pos-weight 2
+python src/error_model.py --root data/placenta --holdout final --steps 3000 --batch 32 --pos-weight 2
+#   (same two error_model.py lines for data/cryoet)
+python src/learn_scorer_3d.py results/features3d_cryoet_all.csv results/features3d_placenta_all.csv \
+    --extra results/error_model/cryoet/scores_all.csv results/error_model/placenta/scores_all.csv \
+            results/error_model/cryoet/scores_final.csv results/error_model/placenta/scores_final.csv \
+    --predict-all --out results/rankings_3d_final
+
+# Error maps, risk queue, review regions, validation, dashboard
+python src/error_model.py --root data/cryoet --holdout maps --maps-for picks_cryoet.csv
+python -m src.review.triage_review run      --dataset cryoet --data-dir data/cryoet --scores scores_cryoet.csv \
+    --maps results/error_model/cryoet/errormaps_review --out results/review/cryoet
+python -m src.review.triage_review validate --dataset cryoet --data-dir data/cryoet \
+    --maps results/error_model/cryoet/errormaps_review --out results/review/cryoet
+streamlit run app/dashboard.py
 ```
 
-The script reads existing CSV results and does not retrain models or modify assessment outputs.
+The isolation-forest pipeline runs with `python main.py` (see its doc). CRF-QA runs with `python -m src.crfqa.pipeline --config configs/<dataset>.toml`. Dependencies are in `pyproject.toml` and `requirements.txt`. `uv.lock` predates the merge and is regenerated by `uv lock`.
 
----
+## 4. All approaches compared (held-out, within-volume Spearman unless stated)
 
-## 5. Important Output Locations
+| Approach | GT use | CryoET (5) | Placenta (2) | FIB-SEM (169): proofread found |
+|---|---|---|---|---|
+| **Q, calibrated equal-weight terms** | signs only | **0.867** | 0.640 | **37.9%** |
+| **Learned scorer + error model, no agreement** | training | 0.81–0.83 | **0.80–0.95** | 30.2% (2D error model) |
+| Agreement + image terms, equal weights | none | 0.824 | 0.201 | – |
+| Agreement (mean Dice with the other candidates) | none | 0.819 | 0.756 | 27.2% |
+| Error model alone | training | 0.629 | 0.793 | 30.2% |
+| CRF-QA, fixed equal weights | none | 0.70 | −0.07 | 25% |
+| Isolation forest review risk (risk inverted) | none | 0.28 | −0.09 | not run |
 
-### Preprocessing
-
-```text
-preprocessed_data/
-├── cryoet/
-│   ├── normalized_images/
-│   └── predictions/
-├── placenta/
-│   ├── normalized_images/
-│   └── predictions/
-├── fibsem/
-│   └── normalized_images/
-└── reports/
-    ├── preprocessing_report.csv
-    ├── preprocessing_report.json
-    └── image_statistics.json
-```
-
-### Unsupervised modelling
-
-```text
-results/unsupervised_model/
-├── cryoet/
-│   ├── hyperparameter_experiments.csv
-│   ├── selected_configuration.json
-│   ├── unsupervised_assessment.csv
-│   └── isolation_forest.joblib
-├── placenta/
-│   ├── hyperparameter_experiments.csv
-│   ├── selected_configuration.json
-│   ├── unsupervised_assessment.csv
-│   └── isolation_forest.joblib
-├── all_dataset_assessments.csv
-└── overall_summary.json
-```
-
-### Spatial quality assessment
-
-```text
-results/quality_assessment/
-├── cryoet/
-│   ├── spatial_assessment.csv
-│   ├── spatial_assessment_summary.json
-│   └── spatial_region_scores.csv
-├── placenta/
-│   ├── spatial_assessment.csv
-│   ├── spatial_assessment_summary.json
-│   └── spatial_region_scores.csv
-├── all_spatial_assessments.csv
-└── all_spatial_region_scores.csv
-```
-
-Spatial region maps are saved as `.npz` files within the corresponding dataset output directories.
-
-### Generated plots
-
-```text
-results/plots/
-├── 01_ranking_stability.png
-├── 02_spatial_feature_comparison.png
-├── 03_review_risk_distribution.png
-├── 04_spatial_risk_heatmaps.png
-└── 05_prediction_review_rankings.png
-```
-
-### Plot generation script
-
-```text
-src/
-└── generate_plots.py
-```
-
----
-
-## 6. Hardware and Implementation
-
-The project was developed in a university JupyterHub Linux environment.
-
-- GPU: NVIDIA Tesla T4 (15 GB VRAM).
-- Framework: Python, NumPy, pandas, scikit-learn and PyTorch.
-- GPU acceleration: Used where beneficial for image processing and chunked spatial computations.
-- Large 3D volumes were processed individually and in chunks to manage memory.
-
----
-
-## 7. Current Limitations and Evaluation
-
-- The current completed assessor covers CryoET and placenta; FIB-SEM assessment remains pending.
-- Configuration stability indicates consistency, not segmentation accuracy.
-- Multiple predictions from the same tomogram are correlated and should not be treated as independent samples.
-- Prediction consensus may share systematic errors.
-- Spatial indicators are proxies and require expert interpretation.
-- The additional three ranking-stability metrics still need to be calculated and incorporated into the final reports.
-
-Ground-truth annotations remain reserved for the final independent evaluation of the developed assessor.
-
----
-
-## 8. Running the Project
-
-From the repository root:
-
-```bash
-python main.py
-```
-
-To run the unsupervised model comparison:
-
-```bash
-python -m src.unsupervised_model
-```
-
-To run spatial quality assessment:
-
-```bash
-python -m src.quality_assessment
-```
-
-To generate all five figures from existing results:
-
-```bash
-python src/generate_plots.py
-```
-
-**Final objective:** A ground-truth-independent system that estimates segmentation review risk, ranks predictions, highlights suspicious regions, and helps experts prioritize microscopy segmentation results for inspection.
+The isolation-forest numbers were computed for this merge: its `combined_review_risk` was compared with true Dice on the GT volumes. Its own report measures only how stable the ranking is across settings, not agreement with GT.
